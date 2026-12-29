@@ -1,7 +1,7 @@
 // Screens and wiring: level map, building, playing, making levels.
 import Factory from '../vendor/box2d.js';
 import { createSim, HZ, WHY } from './sim.js'; import * as M from './model.js'; import { View, draw } from './render.js'; import { Editor } from './editor.js';
-import { LEVELS, TIER, keyOf, parseKey, levelOf } from './levels.js'; import { WORLDS } from './catalog.js'; import { player } from './track.js'; import { ICON, star, esc, store, save, pack, unpack, takeOver, segs, slide, head, row } from './ui.js'; import * as Saves from './saves.js'; import { Maker } from './maker.js'; import { compile, readCustom, problems, starter } from './custom.js'; import { thumb } from './thumb.js';
+import { LEVELS, TIER, keyOf, parseKey, levelOf } from './levels.js'; import { WORLDS } from './catalog.js'; import { player } from './track.js'; import { ICON, star, esc, store, save, pack, unpack, takeOver, segs, slide, head, row } from './ui.js'; import * as Saves from './saves.js'; import { Maker } from './maker.js'; import { compile, readCustom, problems, starter, fromLevel } from './custom.js'; import { thumb } from './thumb.js';
 const $ = s => document.querySelector(s), app = $('#game'), cv = $('#cv'), view = new View(cv), dlg = $('#dlg'), calm = matchMedia('(prefers-reduced-motion:reduce)');
 const TOOLS = ['pose', 'plate', 'wheel', 'pin', 'weld', 'motor', 'cylinder'], KIND = { plate: 'plate', wheel: 'wheel', motor: 'motor', cylinder: 'cyl' }, cap = s => s[0].toUpperCase() + s.slice(1);
 const info = id => id ? WORLDS[Math.floor((id - 1) / 10)].levels[(id - 1) % 10] : ['Workshop', 'Build anything. No goal, no limits.', ''];
@@ -20,7 +20,8 @@ const orToast = f => async () => { try { await f(await example(here.key)); } cat
 let toastT; function toast(s, ms = 2600) { const t = $('#toast'); t.textContent = s; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), ms); }
 const keep4 = () => { if (!save() && !store.warned) { store.warned = true; toast('This browser is not saving your progress.'); } };
 const ed = new Editor(view, { toast, select() { panel(); poke(); }, change() { slot.d = JSON.parse(ed.last); delete slot.won; keep4(); bar(); panel(); note(false); poke(); } });
-const mk = new Maker(view, { toast, select() { panel(); poke(); }, change() { const r = store.mine[made]; r.d = JSON.parse(mk.last); delete r.by; r.at = Date.now(); here = null; keep4(); poke(); if (mk.typing) { setTimeout(() => { if (mode === 'make') bar(); }, 600); return; } bar(); panel(); } }); let made = null; // made: the level being edited
+for (const r of Object.values(store.mine)) if (!readCustom(r.d) && Array.isArray(r.d?.line)) for (let i = r.d.line.length - 1; i >= 0; i--) { const d = { ...r.d, line: r.d.line.filter((_, k) => k !== i) }; if (readCustom(d)) { r.d = d; break; } } // a tap could once leave ground that crossed itself, and the level was gone from the list
+const mk = new Maker(view, { toast, select() { panel(); poke(); }, change() { const r = store.mine[made]; r.d = JSON.parse(mk.last); delete r.by; r.at = Date.now(); here = null; level = mk.level(); keep4(); poke(); if (mk.typing) { setTimeout(() => { if (mode === 'make') bar(); }, 600); return; } bar(); panel(); } }); let made = null; // made: the level being edited
 const hand = () => mode === 'make' ? mk : ed;
 
 // ---------- moving between screens ---------- Android's back button walks play -> build -> map
@@ -62,7 +63,7 @@ function look(all, smooth) {
   let box = level.view; if (!all && level.zone && mode !== 'make') { const zs = M.zonesOf(level), x = Math.min(...zs.map(z => z[0])), y = Math.min(...zs.map(z => z[1])), w = Math.max(...zs.map(z => z[0] + z[2])) - x, h = Math.max(...zs.map(z => z[1] + z[3])) - y, xs = [x, x + w], ys = [y, y + h]; for (const p of ed.d.parts) for (const q of M.extent(p)) { xs.push(q[0]); ys.push(q[1]); } box = [Math.max(Math.min(...xs), x - 4) - 0.35, Math.max(Math.min(...ys), y - 4) - 0.35, Math.min(Math.max(...xs), x + w + 4) + 0.35, Math.min(Math.max(...ys), y + h + 4) + 0.35]; }
   if (mode !== 'make' && (all || !level.zone)) { const tops = topsOf(level); box = [box[0], box[1] + (play ? 0.5 : 0.2), box[2], level.zone ? Math.min(box[3], Math.max(...tops) + 0.6) : box[3]]; } // no room wasted on empty sky
   // keep the level clear of the buttons, wherever this phone's cutout and gesture bar push them
-  const R = s => $(s).getBoundingClientRect(), t = R('#bar').bottom + 8, foot = play ? $('.lever') && R('.lever').top - 26 : level.zone && R('#foot').top;
+  const R = s => $(s).getBoundingClientRect(), t = R('#bar').bottom + 8, foot = play ? $('.lever') && R('.lever').top - 10 : R('#foot').top;
   view.fit(box, play ? { l: R('#bar').left, r: view.w - R('#bar').right, t, b: foot ? view.h - foot : 24 } : { l: R('#rail').right + 10, r: small || all ? 10 : view.w - R('#bar').right + 222, t, b: foot ? view.h - foot : 10 }); const to = [view.x, view.y, view.z];
   if (smooth && !calm.matches) { [view.x, view.y, view.z] = was; glide = { from: was, to, t: performance.now() }; } else glide = null; poke();
 }
@@ -83,7 +84,7 @@ const beaten = r => r.by ? `Beaten by its maker in ${(+r.by).toFixed(1)} s` : 'N
 function community() {
   const list = kind => Object.entries(store[kind]).map(([ref, r]) => [ref, r, readCustom(r.d)]).filter(a => a[2]).sort((a, b) => b[1].at - a[1].at), pre = { mine: 'my-', friends: 'fr-' };
   const cards = (kind, none) => { const l = list(kind); return l.length ? `<div class="cl">${l.map(([ref, r, d]) => `<div class="own"><canvas data-pic="${pre[kind]}${ref}"></canvas><div><b>${esc(d.n)}</b><small>${kind === 'mine' ? (r.by ? `Beaten in ${(+r.by).toFixed(1)} s` : 'Not beaten yet') : done(pre.friends + ref) ? `You beat it in ${store.best[pre.friends + ref]?.time.toFixed(1)} s` : beaten(r)}</small><div class="row">${kind === 'mine' ? `<button data-make="${ref}">Edit</button>` : ''}<button data-lv="${pre[kind]}${ref}" class="on">Play</button><button data-send="${pre[kind]}${ref}">Share</button><button data-drop="${pre[kind]}${ref}" class="ic del" aria-label="Delete ${esc(d.n)}">${ICON.bin}</button></div></div></div>`).join('')}</div>` : `<p>${none}</p>`; };
-  return `<section class="world"><h2>My levels</h2><p>Draw the ground, add cargo and a delivery zone, then send friends the link. The whole level travels inside it.</p><button class="big" data-new>Make a level</button>${cards('mine', '')}</section><section class="world"><h2>From friends</h2>${cards('friends', 'Open a level link somebody sent you and it shows up here.')}</section>`;
+  return `<section class="world"><h2>My levels</h2><p>Draw the ground, add cargo and a delivery zone, then send friends the link. The whole level travels inside it.</p><div class="acts"><button class="big" data-new>Make a level</button><button class="big alt" data-from>Start from a level</button></div>${cards('mine', '')}</section><section class="world"><h2>From friends</h2>${cards('friends', 'Open a level link somebody sent you and it shows up here.')}</section>`;
 }
 function map() {
   const sum = (t, f) => built.reduce((n, i) => n + f(keyOf(i, t), i), 0), got = sum(0, k => (store.stars[k] || []).filter(Boolean).length), max = sum(0, (k, i) => LEVELS[i].kit ? 2 : 3), tab = TABS[store.tab] ? store.tab : 0, count = t => sum(t, k => +done(k));
@@ -95,11 +96,15 @@ function map() {
 }
 const newRef = () => { let r; do r = Math.random().toString(36).slice(2, 8); while (store.mine[r] || r.length < 4); return r; };
 function create(d) { const ref = newRef(); store.mine[ref] = { d, at: Date.now() }; save(); nav({ s: 'make', ref }); return ref; }
+const copyOf = p => create(fromLevel(p.level, `${p.name.slice(0, 31)}, my way`, p.job)); // any level of the game as the start of an own one
+function pickLevel() {
+  open(`${SHUT}<h2>Start from a level</h2><p>Opens a copy in the editor. Change anything you like, the original stays as it is. For the Hard or Extreme version, open that level and choose "Make my own version" in its menu.</p>${WORLDS.map((w, n) => `<h3>${esc(w.name)}</h3><div class="pick">${w.levels.map((l, j) => `<button data-d="from" data-i="${n * 10 + j + 1}"><b>${n * 10 + j + 1}</b>${esc(l[0])}</button>`).join('')}</div>`).join('')}`); dlg.scrollTop = 0;
+}
 let sureT; function drop(b) { // a second tap on the same button deletes
   if (!b.classList.contains('sure')) { b.classList.add('sure'); b.textContent = 'Delete?'; clearTimeout(sureT); sureT = setTimeout(() => { if (b.isConnected) { b.classList.remove('sure'); b.innerHTML = ICON.bin; } }, 2600); return false; } return true;
 }
 $('#map').addEventListener('click', e => { const b = e.target.closest('button'), d = b?.dataset; if (!b) return;
-  if (d.lv) { const p = place(d.lv); if (p.tier && !open4(p.id, p.tier)) toast(`Beat ${p.id} ${p.name} on ${TIER[p.tier - 1]} first.`); else nav({ s: 'build', key: p.key }); } else if (d.tab) { store.tab = +d.tab; save(); map(); $('#map').scrollTop = 0; } else if ('new' in d) create(starter()); else if (d.make) nav({ s: 'make', ref: d.make }); else if (d.send) shareLevel(place(d.send)); else if ('full' in d) full(); else if ('install' in d) install();
+  if (d.lv) { const p = place(d.lv); if (p.tier && !open4(p.id, p.tier)) toast(`Beat ${p.id} ${p.name} on ${TIER[p.tier - 1]} first.`); else nav({ s: 'build', key: p.key }); } else if (d.tab) { store.tab = +d.tab; save(); map(); $('#map').scrollTop = 0; } else if ('new' in d) create(starter()); else if ('from' in d) pickLevel(); else if (d.make) nav({ s: 'make', ref: d.make }); else if (d.send) shareLevel(place(d.send)); else if ('full' in d) full(); else if ('install' in d) install();
   else if (d.drop && drop(b)) { const p = place(d.drop); delete store[p.kind][p.ref]; for (const k of ['slots', 'stars', 'best']) delete store[k][p.key]; if (made === p.ref) made = null; if (here?.key === p.key) here = null; save(); map(); toast(`${p.name} deleted.`); }
 });
 // ---------- on the home screen ----------
@@ -226,7 +231,7 @@ function finish() {
 }
 const dact = {
   build: () => act.build(), again: () => act.again(), map: () => act.map(), share, builds, close() {}, // closing the "done" card any way at all means: keep playing
-  go: b => back({ s: 'build', key: b.dataset.key }), sharelevel: () => shareLevel(here), edit: () => nav({ s: 'make', ref: here.ref }, true), remix() { create({ ...readCustom(here.d), n: `${here.name.slice(0, 30)}, my way` }); },
+  go: b => back({ s: 'build', key: b.dataset.key }), sharelevel: () => shareLevel(here), edit: () => nav({ s: 'make', ref: here.ref }, true), remix() { if (here.d) create({ ...readCustom(here.d), n: `${here.name.slice(0, 31)}, my way` }); else copyOf(here); }, from(b) { const p = place(b.dataset.i); copyOf(p); toast(`This is your copy of ${p.name}. Change anything.`); },
   watch: orToast(() => nav({ s: 'play', key: here.key, watch: 1 })), example: orToast(x => { into(x.d, 'Example', 'Opened as a build of its own. Your machine is still in the list.'); }),
   keep() { const x = demo; back({ s: 'build', key: here.key }); addEventListener('popstate', () => into(x.d, 'Example', 'Opened as a build of its own. Your machine is still in the list.'), { once: true }); }, clear() { ed.replace(M.emptyDesign()); tool('plate'); toast('Cleared. Undo brings it back.'); }, full,
   async copy() { const i = dlg.querySelector('input'); try { await navigator.clipboard.writeText(i.value); toast('Link copied.'); } catch { i.select(); toast('Copy the selected link.'); return true; } }, async send(b) { try { await navigator.share({ title: `Ram & Pinion: ${b.dataset.name}`, url: dlg.querySelector('input').value }); } catch { /* closed the share sheet */ } },
@@ -253,7 +258,7 @@ function open(html) { dlg.innerHTML = html; if (!dlg.open) dlg.showModal(); }
 dlg.addEventListener('click', async e => { const b = e.target.closest('[data-d]'); if (b) { const k = b.dataset.d; if (k === 'copy') { if (!await dact.copy()) dlg.close(); return; } dlg.close(); dact[k](b); } else if (e.target === dlg) { const r = dlg.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dlg.close(); } });
 function menu() {
   const it = (k, s, x) => `<button data-d="${k}">${s}<small>${x}</small></button>`, custom = here.kind === 'mine' || here.kind === 'friends';
-  open(`${SHUT}<h2>${esc(here.name)}${here.tier ? `, ${TIER[here.tier]}` : ''}</h2><p>${esc(here.job)} ${esc(here.tier ? '' : level.tip)} ${esc(M.ruleText(level))}</p><div class="list">${it('builds', 'Your builds', 'Keep several machines for this level and swap between them.')}${id ? it('watch', 'Watch it solved', 'Plays a machine that beats this level.') + it('example', 'Load that machine', 'Opens as a new build. Yours stays as it is.') : ''}${it('share', 'Share this machine', 'Makes a link with the machine inside it.')}${custom ? it('sharelevel', 'Share this level', 'Makes a link with the level inside it.') : ''}${here.kind === 'mine' ? it('edit', 'Edit this level', 'Back to the level editor.') : here.kind === 'friends' ? it('remix', 'Make my own version', 'Copies the level into the editor.') : ''}${it('clear', 'Clear everything', 'You can undo it.')}<button data-d="full">Full screen on or off</button></div>`);
+  open(`${SHUT}<h2>${esc(here.name)}${here.tier ? `, ${TIER[here.tier]}` : ''}</h2><p>${esc(here.job)} ${esc(here.tier ? '' : level.tip)} ${esc(M.ruleText(level))}</p><div class="list">${it('builds', 'Your builds', 'Keep several machines and swap.')}${id ? it('watch', 'Watch it solved', 'Plays a machine that beats this level.') + it('example', 'Load that machine', 'Opens as a new build.') : ''}${it('share', 'Share this machine', 'A link with the machine inside.')}${custom ? it('sharelevel', 'Share this level', 'A link with the level inside.') : ''}${here.kind === 'mine' ? it('edit', 'Edit this level', 'Back to the level editor.') : here.kind === 'friends' || id ? it('remix', 'Make my own version', 'Copies this level to the editor.') : ''}${it('clear', 'Clear everything', 'You can undo it.')}<button data-d="full">Full screen on or off</button></div>`);
 }
 const link = async (tag, x) => `${location.origin}${location.pathname}#${tag}.${await pack(typeof x === 'string' ? x : JSON.stringify(x))}`;
 const offerLink = (title, text, url, name) => open(`<h2>${title}</h2><p>${text}</p><input readonly aria-label="Link" value="${esc(url)}"><div class="acts"><button data-d="close">Close</button>${navigator.share ? `<button data-d="send" data-name="${esc(name)}">Send</button>` : ''}<button class="big" data-d="copy">Copy link</button></div>`);
@@ -274,7 +279,7 @@ function frame(t) {
     if (sim.won && !ended) { ended = true; finish(); } else if (sim.lost && !ended) { ended = true; lost(); }
   }
   if (!dirty) return; dirty = false;
-  if (mode === 'make') { draw(view, { level, design: NONE, sim: null, held: false, sel: null, grid: true, over: (g, px) => mk.overlay(g, px) }); return; }
+  if (mode === 'make') { level = mk.level(); draw(view, { level, design: NONE, sim: null, held: false, sel: null, grid: true, over: (g, px) => mk.overlay(g, px) }); return; }
   draw(view, { level, design: machine(), sim, held: sim?.held > 0, sel: mode === 'build' ? ed.sel : null, bad: mode === 'build' ? ed.bad : null, grid: mode === 'build' || !sim, flash, over: mode === 'build' ? (g, px) => ed.overlay(g, px) : null });
 }
 window.game = { ed, mk, view, get key() { return here?.key; }, get slot() { return slot; }, levelOf, pack, M, get sim() { return sim; }, get mode() { return mode; }, get id() { return id; }, setLever, LEVELS, store }; // for the automatic tests
