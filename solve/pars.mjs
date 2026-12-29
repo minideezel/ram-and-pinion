@@ -1,0 +1,5 @@
+// Star targets from the solving machines. node solve/pars.mjs   (levels with a hand-set par in levels.js keep it)
+// Parts: what the machine used, with a little room on the big ones. Time: a quarter longer than it took.
+import { writeFileSync } from 'node:fs'; import * as shelf from './shelf.mjs'; import { LEVELS } from '../game/js/levels.js'; import * as M from '../game/js/model.js'; process.chdir(import.meta.dirname + '/..');
+const out = {}; for (let id = 1; id <= 100; id++) { const l = LEVELS[id]; if (l.par && !l.autoPar) continue; const { d, t } = shelf.get(id), n = M.partCount(d), time = Math.min(l.limit ?? 999, Math.max(Math.ceil(t * 1.25), Math.ceil(t + 2))); out[id] = l.kit ? [time] : [time, n + (n > 9 ? 2 : n > 5 ? 1 : 0)]; }
+writeFileSync('game/js/levels/pars.js', `// Star targets [seconds, parts], made by solve/pars.mjs. Kit levels have no parts star.\nexport const PARS = {\n${Object.entries(out).map(([i, p]) => `  ${i}: [${p.join(', ')}],`).join('\n')}\n};\n`); console.log(Object.keys(out).length, 'levels');

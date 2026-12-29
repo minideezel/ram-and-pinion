@@ -1,0 +1,4 @@
+// Local web server for the browser tests: node test/browser/serve.mjs [folder, default dist] [port, default 4173]
+import http from 'node:http'; import { readFile } from 'node:fs'; import { join, normalize } from 'node:path';
+const root = join(import.meta.dirname, '../..', process.argv[2] || 'dist'), mime = { js: 'text/javascript', html: 'text/html', css: 'text/css', wasm: 'application/wasm', json: 'application/json', svg: 'image/svg+xml', png: 'image/png', woff2: 'font/woff2', webmanifest: 'application/manifest+json' };
+http.createServer((q, r) => { let f = normalize(decodeURIComponent(q.url.split('?')[0])); if (f.endsWith('/')) f += 'index.html'; if (!join(root, f).startsWith(root)) return r.writeHead(403).end(); readFile(join(root, f), (e, d) => e ? r.writeHead(404).end() : r.writeHead(200, { 'content-type': mime[f.split('.').pop()] || 'application/octet-stream', 'cache-control': 'no-store' }).end(d)); }).listen(+(process.argv[3] || 4173), '127.0.0.1');

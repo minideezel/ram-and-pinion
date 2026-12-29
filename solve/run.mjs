@@ -1,0 +1,19 @@
+// Runs the solving machines. node solve/run.mjs [ids or 20-30 ...] [-v] [--save]
+// --save stores each winning design and its lever movements in game/solved (see shelf.mjs), which is what the game ships.
+import Factory from '../game/vendor/box2d.js'; import { readdirSync, writeFileSync, mkdirSync } from 'node:fs'; import * as shelf from './shelf.mjs'; import { LEVELS } from '../game/js/levels.js'; import * as M from '../game/js/model.js'; import { solve, TICK, HZ } from './kit.mjs';
+const args = process.argv.slice(2), v = args.includes('-v'), save = args.includes('--save'), ids = args.filter(a => /^\d/.test(a)).flatMap(a => { const [x, y = x] = a.split('-').map(Number); return Array.from({ length: y - x + 1 }, (_, i) => x + i); });
+const S = { ...(await import('./first.mjs')).default }; for (const f of readdirSync(import.meta.dirname).filter(f => /^w\d+\.mjs$/.test(f))) { const w = +f.slice(1, -4); if (ids.length && !ids.some(i => Math.ceil(i / 10) === w)) continue; Object.assign(S, (await import('./' + f)).default); }
+const B = await Factory(), f = n => n.toFixed(2); let bad = 0; mkdirSync('/tmp/rp', { recursive: true });
+for (const id of Object.keys(S).map(Number)) {
+  if (ids.length && !ids.includes(id)) continue; const level = LEVELS[id], problems = []; let sol; try { sol = S[id](level); } catch (e) { console.log('FAIL', id, 'build:', v ? e.stack : e.message); bad++; continue; }
+  if (!sol.d) sol = { d: sol.k.d, run: sol.run };
+  sol.d = JSON.parse(JSON.stringify(sol.d, (k, x) => typeof x === 'number' ? Math.round(x * 1e4) / 1e4 : x));
+  if (!M.validDesign(M.clone(sol.d))) problems.push('invalid'); const out = M.outsideZone(sol.d, M.zonesOf(level)); if (out.length) problems.push('outside zone ' + out.map(i => { const e = M.extent(M.partOf(sol.d, i)); return `${i} x ${f(Math.min(...e.map(q => q[0])))}..${f(Math.max(...e.map(q => q[0])))} y ${f(Math.min(...e.map(q => q[1])))}..${f(Math.max(...e.map(q => q[1])))}`; }).join(' | ')); if (M.overlaps(sol.d).length) problems.push('overlaps ' + JSON.stringify(M.overlaps(sol.d)));
+  const into = M.intoLevel(sol.d, level); if (into.length) problems.push('starts inside something ' + into); const n = M.partCount(sol.d); problems.push(...M.ruleBreaks(level, sol.d));
+  let next = 0; const g = x => x.toFixed(2), watch = v && ((s, i, ctl) => { if (s.t < next) return; next += +(process.env.EVERY || 0.5); console.log(`   ${g(s.t)}s ${level.cargo.slice(0, 4).map((_, i) => { const p = s.cargo(i); return `(${g(p.x)},${g(p.y)} ${(p.a * 57.3).toFixed(0)}°)`; }).join(' ')}${(level.props || []).slice(0, +(process.env.PROPS || 2)).map((_, i) => { const p = s.prop(i); return ` prop(${g(p.x)},${g(p.y)} ${(p.a * 57.3).toFixed(0)}°)`; }).join('')} in ${s.got}/${s.need} | ${sol.d.parts.slice(0, +(process.env.PARTS || 4)).map(p => { const q = s.part(p.id); return `${p.k}${p.id} ${g(q.x)},${g(q.y)},${(q.a * 57.3).toFixed(0)}°`; }).join('  ')} | ${s.levers.map(g).join(' ')} ${sol.d.cyls.map(c => `${g(s.len(c.id))}/${(s.load(c.id) * 100).toFixed(0)}%`).join(' ')}${s.buttons.length ? ' btn ' + s.buttons.map(Number).join('') : ''}${ctl.note}`); });
+  const r = solve(B, level, sol, { max: sol.max || 90, watch }); if (!r.won) problems.push(r.lost ? r.why : 'not solved'); if (r.slid) problems.push('false sliding warning');
+  if (r.won && level.par?.parts != null && level.par.parts < n) problems.push(`par ${level.par.parts} parts, used ${n}`); if (r.won && level.par?.time < r.t) problems.push(`par time ${level.par.time}`);
+  if (problems.length) bad++; console.log(problems.length ? 'FAIL' : 'ok  ', String(id).padStart(3), `${n} parts`, `${f(r.t)}s`, problems.join('; '), r.note);
+  const data = { d: sol.d, track: r.track, t: Math.round(r.t * 10) / 10 }; writeFileSync(`/tmp/rp/${id}.json`, JSON.stringify(data)); if (save && !problems.length) shelf.put({ [id]: data });
+}
+process.exit(bad ? 1 : 0);

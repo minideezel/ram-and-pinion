@@ -1,0 +1,135 @@
+// Building: tools, gestures, selection, undo. Knows nothing about the page around it except the hooks it is given.
+import * as M from './model.js'; import * as P from './pose.js'; import { C, dot, diamond, cylinder, label } from './render.js';
+const SNAP = 0.05, snap = v => Math.round(v / SNAP) * SNAP, snapQ = q => [snap(q[0]), snap(q[1])];
+
+export class Editor {
+  constructor(view, on) { this.view = view; this.on = on; this.tool = 'pose'; this.layer = 1; this.sel = null; this.undoStack = []; this.redoStack = []; this.act = null; this.r = 0.3; this.bad = new Set(); }
+  load(level, design) { this.level = level; this.d = design; this.last = JSON.stringify(design); this.undoStack = []; this.redoStack = []; this.sel = null; this.act = null; this.tool = design.parts.length ? 'pose' : 'plate'; this.check(); }
+
+  // ---------- history ----------
+  commit() { const now = JSON.stringify(this.d, (k, v) => typeof v === 'number' ? +v.toFixed(5) : v); this.d = JSON.parse(now); if (now === this.last) { this.check(); return; } this.undoStack.push(this.last); if (this.undoStack.length > 120) this.undoStack.shift(); this.redoStack = []; this.last = now; this.check(); this.on.change(); }
+  replace(d) { this.d = d; this.sel = null; this.commit(); }
+  #swap(from, to) { if (!from.length) return; to.push(this.last); this.last = from.pop(); this.d = JSON.parse(this.last); if (this.sel && !this.selected()) this.sel = null; this.check(); this.on.change(); }
+  undo() { this.#swap(this.undoStack, this.redoStack); } redo() { this.#swap(this.redoStack, this.undoStack); }
+  cancel() { if (this.act) { this.d = JSON.parse(this.last); this.act = null; if (this.sel && !this.selected()) this.sel = null; this.check(); } }
+  check() { this.outside = M.outsideZone(this.d, M.zonesOf(this.level)); this.clash = M.overlaps(this.d); this.inside = this.level.id ? M.intoLevel(this.d, this.level) : []; this.breaks = M.ruleBreaks(this.level, this.d); this.bad = new Set([...this.outside, ...this.inside, ...this.clash.flat()]); }
+
+  // ---------- lookups ----------
+  selected() { const s = this.sel; return !s ? null : s.t === 'part' ? M.partOf(this.d, s.id) : s.t === 'joint' ? this.d.joints.find(j => j.id === s.id) : this.d.cyls.find(c => c.id === s.id); }
+  select(t, id) { this.sel = t ? { t, id } : null; this.on.select(); }
+  px(n) { return n / this.view.z; }
+  order() { return [...this.d.parts].map((p, i) => [p, p.l * 1000 + (p.k === 'w' ? 500 : 0) + i]).sort((a, b) => b[1] - a[1]).map(a => a[0]); } // top first
+  partsAt(q, pad = 0) { return this.order().filter(p => M.contains(p, q, pad)); }
+  partAt(q) { const s = this.sel?.t === 'part' && this.selected(); return s && M.contains(s, q) ? s : this.partsAt(q)[0] || this.partsAt(q, this.px(9))[0]; } // the selected part can be grabbed through whatever covers it
+  under(q, ok = () => true) { const all = this.partsAt(q).filter(ok), i = this.sel?.t === 'part' ? all.findIndex(p => p.id === this.sel.id) : -1; return all[(i + 1) % all.length]; } // tap again for the part underneath
+  jointAt(q, r = 15) { return this.d.joints.map(j => [j, M.dist(M.jointPos(this.d, j), q)]).filter(a => a[1] < Math.max(this.px(r), 0.05)).sort((a, b) => a[1] - b[1])[0]?.[0]; }
+  boltAt(q) { return (this.level.anchors || []).find(a => M.dist(a, q) < Math.max(this.px(20), 0.12)); }
+  cylAt(q) { return this.d.cyls.find(c => M.segDist(q, M.endPos(this.d, c.a), M.endPos(this.d, c.b)) < Math.max(this.px(10), 0.07)); }
+  room(kind) { // is there one of these left to use?
+    const no = M.roomFor(this.level, this.d, kind); if (no) { this.on.toast(no); return false; }
+    if (this.d.parts.length >= M.LIMITS.parts) { this.on.toast(`${M.LIMITS.parts} parts is the most a machine can have.`); return false; } return true;
+  }
+  nextLever() { const used = new Set([...this.d.cyls, ...this.d.joints.filter(j => j.k === 'motor')].filter(x => x.mode === 'live').map(x => x.lever)); return [1, 2, 3].find(i => !used.has(i)) ?? 3; }
+  handles() { // draggable points for the current selection
+    const s = this.selected(), out = []; if (!s) return out;
+    if (this.sel.t === 'part' && s.k === 'p' && this.tool === 'plate') { const w = M.worldPts(s); w.forEach((q, i) => out.push({ k: 'corner', i, q })); if (w.length < Math.min(M.LIMITS.corners, this.level.kit?.corners ?? 99)) w.forEach((a, i) => { const b = w[(i + 1) % w.length]; if (M.dist(a, b) > this.px(44)) out.push({ k: 'mid', i, q: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] }); }); }
+    if (this.sel.t === 'part' && s.k === 'w' && this.tool === 'wheel') out.push({ k: 'radius', q: [s.x + s.r * Math.SQRT1_2, s.y + s.r * Math.SQRT1_2] });
+    if (this.sel.t === 'part' && this.tool === 'pose' && s.k === 'p' && !s.hold && !this.linked(s.id)) { const top = Math.max(...M.worldPts(s).map(q => q[1])); out.push({ k: 'turn', q: [s.x, top + this.px(34)] }); }
+    if (this.sel.t === 'cyl' && this.tool === 'pose') out.push({ k: 'end', e: 'a', q: M.endPos(this.d, s.a) }, { k: 'end', e: 'b', q: M.endPos(this.d, s.b) });
+    if (this.sel.t === 'joint' && ['pose', 'pin', 'weld', 'motor'].includes(this.tool)) out.push({ k: 'joint', q: M.jointPos(this.d, s) });
+    return out;
+  }
+  linked(id) { return this.d.joints.some(j => j.at.some(e => e.p === id)) || this.d.cyls.some(c => c.a.p === id || c.b.p === id); }
+
+  // ---------- gestures (q = world point) ----------
+  down(q) {
+    const near = this.handles().map(h => [h, M.dist(h.q, q)]).filter(a => a[1] < this.px(22)).sort((a, b) => a[1] - b[1] || 0)[0]?.[0];
+    if (near) { this.act = { ...near, from: q }; if (near.k === 'mid') { const p = this.selected(); p.pts.splice(near.i + 1, 0, M.toLocal(p, near.q)); this.act = { k: 'corner', i: near.i + 1, from: q, moved: true, flat: true }; } return; }
+    const t = this.tool; this.act = { k: 'tap', from: q, tool: t };
+    if (t === 'pose') { const p = this.partAt(q); if (p) this.act = { k: 'drag', id: p.id, local: M.toLocal(p, q), from: q }; else this.act = { k: 'pan', from: q }; }
+    if (t === 'plate') this.act = { k: 'rect', from: q, a: snapQ(q), b: snapQ(q) };
+    if (t === 'wheel') this.act = { k: 'wheel', from: q, c: this.snapWheel(q), r: this.r };
+    if (t === 'cylinder') { const s = this.grip(q); this.act = s ? { k: 'cyl', from: q, s, b: q } : { k: 'tap', from: q, tool: t, empty: true }; }
+  }
+  snapWheel(q) { const j = this.jointAt(q); return j ? M.jointPos(this.d, j) : snapQ(q); }
+  grip(q, not) { const b = this.boltAt(q); if (b && not !== 0) return { p: null, q: b, id: 0 }; const p = [...this.partsAt(q), ...this.partsAt(q, this.px(9))].find(x => x.id !== not); if (!p) return null; const s = snapQ(q); return { p, q: M.contains(p, s) ? s : q, id: p.id }; }
+  move(q) {
+    const a = this.act; if (!a) return; if (!a.moved && M.dist(a.from, q) < this.px(5)) return; a.moved = true; const s = this.selected();
+    if (a.k === 'pan') { this.view.x -= q[0] - a.from[0]; this.view.y -= q[1] - a.from[1]; }
+    if (a.k === 'drag') { const r = P.drag(this.d, a.id, a.local, q); if ((r === 'bolted' || r === 'held') && !a.told) { a.told = true; this.on.toast(r === 'held' ? 'That part is held still. Turn it off in its settings to move it.' : 'That part is welded to the level.'); } this.check(); }
+    if (a.k === 'corner') { s.pts[a.i] = M.toLocal(s, snapQ(q)); a.tangled = M.tangled(s.pts) || Math.abs(M.area2(s.pts)) < 0.008; a.flat = s.pts.length > 3 && this.offLine(s, a.i) < this.px(8); }
+    if (a.k === 'radius') { s.r = Math.min(M.LIMITS.wheel[1], Math.max(M.LIMITS.wheel[0], snap(M.dist([s.x, s.y], q)))); this.r = s.r; }
+    if (a.k === 'turn') { const ang = Math.atan2(q[0] - s.x, q[1] - s.y), step = Math.PI / 36; s.a = -Math.round(ang / step) * step; }
+    if (a.k === 'joint' || a.k === 'end') this.reanchor(a, s, q);
+    if (a.k === 'rect') a.b = snapQ(q);
+    if (a.k === 'wheel') a.r = Math.min(M.LIMITS.wheel[1], Math.max(M.LIMITS.wheel[0], snap(M.dist(a.c, q))));
+    if (a.k === 'cyl') a.b = q;
+  }
+  offLine(p, i) { const n = p.pts.length, a = p.pts[(i + n - 1) % n], b = p.pts[(i + 1) % n], c = p.pts[i], L = M.dist(a, b) || 1, t = ((c[0] - a[0]) * (b[0] - a[0]) + (c[1] - a[1]) * (b[1] - a[1])) / L / L; if (M.dist(c, a) < 0.02 || M.dist(c, b) < 0.02) return 0; return t > 0 && t < 1 ? M.segDist(c, a, b) : 1e9; }
+  reanchor(a, s, q) {
+    if (a.k === 'joint') { // slide the pin along its parts; a wheel follows its own axle
+      const ps = s.at.map(e => M.partOf(this.d, e.p)); if (ps.some(p => !p || (p.k === 'w' && p.hold))) return; const plates = ps.filter(p => p.k === 'p'); if (!plates.length || !plates.every(p => M.contains(p, q))) return;
+      s.at = s.at.map((e, i) => { const p = ps[i]; if (p.k === 'w' && Math.hypot(e.x, e.y) < 1e-6) { p.x = q[0]; p.y = q[1]; return e; } return M.endAt(this.d, p, q); });
+    } else { const other = a.e === 'a' ? s.b : s.a, hit = this.grip(q, other.p); if (hit) { s[a.e] = M.endAt(this.d, hit.p, hit.q); this.fitCyl(s); } }
+  }
+  fitCyl(c) { const L = M.cylLen(this.d, c); if (L < c.len) c.len = Math.max(M.LIMITS.len[0], L); else if (L > M.reach(c)) c.len = L / (1 + M.STROKE); }
+  up(q) {
+    const a = this.act; this.act = null; if (!a) return; const tapped = !a.moved, s = this.selected();
+    if (a.k === 'corner') { if (a.tangled) { this.d = JSON.parse(this.last); this.on.toast('Edges cannot cross.'); } else { if (a.flat) s.pts.splice(a.i, 1); const n = M.dropLoose(this.d); if (n) this.on.toast(n > 1 ? `${n} joints fell off that part.` : 'A joint fell off that part.'); } this.commit(); return; }
+    if (['radius', 'turn', 'end', 'joint'].includes(a.k)) { if (!tapped) { P.settle(this.d); this.commit(); } else if (this.tool === 'pose') this.tapSelect(q); else this.tapTool(this.tool, q); return; }
+    if (a.k === 'pan' || a.k === 'drag') { if (tapped) this.tapSelect(q); else if (a.k === 'drag') this.commit(); return; }
+    if (a.k === 'rect') {
+      const [x0, x1] = [a.a[0], a.b[0]].sort((m, n) => m - n), [y0, y1] = [a.a[1], a.b[1]].sort((m, n) => m - n);
+      if (tapped || x1 - x0 < 0.09 || y1 - y0 < 0.09) { const p = this.under(q, p => p.k === 'p') || this.partsAt(q, this.px(9)).find(p => p.k === 'p'); this.select(p && 'part', p?.id); if (!p && !tapped) this.on.toast('Drag further to make a plate.'); return; }
+      if (!this.room('plate')) return; const p = M.addPlate(this.d, [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], { l: this.layer }); this.commit(); this.select('part', p.id); return;
+    }
+    if (a.k === 'wheel') {
+      if (tapped) { const w = this.partsAt(q).find(p => p.k === 'w'); if (w) { this.select('part', w.id); return; } }
+      if (!this.room('wheel')) return; const on = this.partsAt(a.c).find(p => p.k === 'p'), w = M.addWheel(this.d, a.c[0], a.c[1], a.r, { l: this.layer }); this.r = a.r; if (on) M.addJoint(this.d, 'pin', a.c, [on, w]); else this.on.toast('This wheel is loose. Put a plate over its middle and pin it.'); this.commit(); this.select('part', w.id); return;
+    }
+    if (a.k === 'cyl') {
+      const e = !tapped && this.grip(q, a.s.id); if (tapped) { const c = this.cylAt(q); if (c) this.select('cyl', c.id); else this.on.toast('Drag from one part to another.'); return; } if (!e) { this.on.toast('End the cylinder on another part or a blue bolt.'); return; }
+      const L = M.dist(a.s.q, e.q); if (L < M.LIMITS.len[0]) { this.on.toast('Too short. A cylinder needs at least 25 cm.'); return; } if (!this.room('cyl')) return; const top = M.maxLen(this.level); if (L > top * (1 + M.STROKE)) { this.on.toast(`Too far apart. A cylinder reaches ${(top * (1 + M.STROKE)).toFixed(1)} m at most here.`); return; }
+      const c = M.addCyl(this.d, a.s.q, a.s.p, e.q, e.p, { ...M.freshCyl(this.level), len: Math.min(top, L), lever: this.nextLever(), l: Math.max(a.s.p?.l ?? 0, e.p?.l ?? 0) }); this.commit(); this.select('cyl', c.id); return;
+    }
+    if (a.k === 'tap') this.tapTool(a.tool, q);
+  }
+  // Each tap on the same spot steps through what is stacked there: pin, cylinder, then parts from the top down.
+  tapSelect(q) {
+    const j = this.jointAt(q, 11), c = this.cylAt(q), ps = this.partsAt(q), all = [...(j ? [['joint', j.id]] : []), ...(c ? [['cyl', c.id]] : []), ...(ps.length ? ps : this.partsAt(q, this.px(9)).slice(0, 1)).map(p => ['part', p.id])], i = all.findIndex(([t, id]) => this.sel?.t === t && this.sel.id === id), n = all[(i + 1) % all.length]; this.select(n?.[0], n?.[1]);
+  }
+  tapTool(tool, q) {
+    if (tool === 'cylinder') { const c = this.cylAt(q); if (c) this.select('cyl', c.id); else this.on.toast('Start the cylinder on a part or a blue bolt.'); return; }
+    if (!['pin', 'weld', 'motor'].includes(tool)) return;
+    const j = this.jointAt(q, 20); if (j) { if (j.k !== tool && !this.convert(j, tool)) return; this.commit(); this.select('joint', j.id); return; }
+    let ps = [...new Set([...this.partsAt(q), ...this.partsAt(q, this.px(5))])]; const bolt = this.boltAt(q), w = ps.find(p => p.k === 'w'); if (w && M.dist([w.x, w.y], q) < Math.max(0.1, this.px(16))) { q = [w.x, w.y]; ps = ps.filter(p => M.contains(p, q)); } if (bolt) { q = bolt; ps = [null, ...this.partsAt(q)]; }
+    if (ps.length < 2) { this.on.toast(ps.length ? 'Only one part here. Overlap two parts, then tap where they meet.' : 'Tap where two parts overlap.'); return; }
+    const s = snapQ(q); if (!bolt && !(w && q[0] === w.x) && ps.every(p => M.contains(p, s))) q = s;
+    if (tool === 'motor') { if (!this.room('motor')) return; ps = ps.slice(0, 2); }
+    ps.sort((a, b) => (a ? M.partMass(a) * (a.k === 'w' ? 0.01 : 1) : 1e9) < (b ? M.partMass(b) * (b.k === 'w' ? 0.01 : 1) : 1e9) ? 1 : -1); // heavier part first: it is the one that stays put
+    const n = M.addJoint(this.d, tool, q, ps, tool === 'motor' ? M.freshMotor(this.level) : {}); this.commit(); this.select('joint', n.id);
+  }
+  convert(j, k) { if (j.k === k) return true; if (k === 'motor') { if (j.at.length > 2) { this.on.toast('A motor can only drive two parts. This pin holds more.'); return false; } if (!this.room('motor')) return false; Object.assign(j, { ...M.freshMotor(this.level), k }); } else { for (const f of Object.keys(M.DEFAULT_MOTOR)) delete j[f]; j.k = k; } return true; }
+  // change one setting of the selected thing; done = finger lifted, so it becomes one undo step
+  set(f, done = true) { const s = this.selected(); if (!s) return; f(s); if (done) this.commit(); else this.check(); }
+  stretch(c, L) { P.stretch(this.d, c.id, L); this.check(); }
+  remove() { const s = this.sel; if (!s) return; if (s.t === 'part') M.removePart(this.d, s.id); else if (s.t === 'joint') this.d.joints = this.d.joints.filter(j => j.id !== s.id); else this.d.cyls = this.d.cyls.filter(c => c.id !== s.id); this.select(null); this.commit(); }
+  copy() { const p = this.selected(); if (this.sel?.t !== 'part' || !this.room(p.k === 'w' ? 'wheel' : 'plate')) return; const n = { ...M.clone(p), id: this.d.next++, x: p.x + 0.2, y: p.y + 0.2 }; delete n.hold; this.d.parts.push(n); this.commit(); this.select('part', n.id); }
+  flip() { const p = this.selected(); if (this.sel?.t !== 'part' || p.k !== 'p') return; if (this.linked(p.id)) { this.on.toast('Unpin this plate first, then flip it.'); return; } p.pts = p.pts.map(([x, y]) => [-x, y]).reverse(); p.a = -p.a; this.commit(); }
+
+  // ---------- drawn on top of the machine ----------
+  stroke(g, px, a, b, max) { // how far the rod end gets when the cylinder is fully out
+    const L = M.dist(a, b); if (L < 0.05 || max - L < 0.02) return; const u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], e = [a[0] + u[0] * max, a[1] + u[1] * max], n = [-u[1] * 11 * px, u[0] * 11 * px];
+    g.strokeStyle = C.zone; g.lineWidth = 2.4 * px; g.setLineDash([7 * px, 6 * px]); g.beginPath(); g.moveTo(...b); g.lineTo(...e); g.stroke(); g.setLineDash([]); g.beginPath(); g.moveTo(e[0] + n[0], e[1] + n[1]); g.lineTo(e[0] - n[0], e[1] - n[1]); g.stroke(); label(g, e[0], e[1] + Math.abs(n[1]) + 10 * px, 'fully out', 12 * px, '#1F4F86');
+  }
+  overlay(g, px) {
+    const a = this.act;
+    if (a?.k === 'rect' && a.moved) { const x = Math.min(a.a[0], a.b[0]), y = Math.min(a.a[1], a.b[1]), w = Math.abs(a.a[0] - a.b[0]), h = Math.abs(a.a[1] - a.b[1]); g.fillStyle = 'rgba(42,109,181,.2)'; g.fillRect(x, y, w, h); g.lineWidth = 2.4 * px; g.strokeStyle = C.zone; g.strokeRect(x, y, w, h); label(g, x + w / 2, y + h + 14 * px, `${w.toFixed(2)} × ${h.toFixed(2)} m`, 13 * px, C.ink); }
+    if (a?.k === 'wheel') { g.beginPath(); g.arc(a.c[0], a.c[1], a.r, 0, 7); g.fillStyle = 'rgba(42,109,181,.2)'; g.fill(); g.lineWidth = 2.4 * px; g.strokeStyle = C.zone; g.stroke(); label(g, a.c[0], a.c[1] + a.r + 14 * px, `${a.r.toFixed(2)} m`, 13 * px, C.ink); }
+    if (a?.k === 'cyl' && a.moved) { const e = this.grip(a.b, a.s.id)?.q || a.b, D = M.dist(a.s.q, e); this.stroke(g, px, a.s.q, e, Math.min(D, M.maxLen(this.level)) * (1 + M.STROKE)); cylinder(g, a.s.q, e, Math.max(0.15, Math.min(D, M.maxLen(this.level))), { ghost: true }); label(g, a.b[0], a.b[1] + 24 * px, `${D.toFixed(2)} m`, 13 * px, C.ink); }
+    if (this.sel?.t === 'cyl' && this.selected()) { const c = this.selected(); this.stroke(g, px, M.endPos(this.d, c.a), M.endPos(this.d, c.b), M.reach(c)); }
+    for (const h of this.handles()) if (h.k !== 'joint') h.k === 'mid' ? diamond(g, px, h.q) : dot(g, px, h.q, a?.i === h.i && a?.k === 'corner' ? 11 : 8);
+    if (a?.k === 'corner') { const p = this.selected(), q = M.toWorld(p, p.pts[a.i]); label(g, q[0], q[1] + 24 * px, a.tangled ? 'edges cross' : a.flat ? 'let go to remove' : `${q[0].toFixed(2)}, ${q[1].toFixed(2)}`, 13 * px, a.tangled ? '#A83B1E' : C.ink); }
+    const s = this.selected(); if (this.sel?.t === 'part' && this.tool === 'pose' && s.k === 'p' && !s.hold && !this.linked(s.id)) { const top = Math.max(...M.worldPts(s).map(q => q[1])); g.beginPath(); g.moveTo(s.x, top); g.lineTo(s.x, top + 26 * px); g.lineWidth = 2 * px; g.strokeStyle = C.zone; g.stroke(); }
+  }
+}

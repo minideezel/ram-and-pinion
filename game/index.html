@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="description" content="Build machines from plates, wheels, motors and hydraulic cylinders, then drive the cargo home. 100 levels, each with a Hard and an Extreme version, and a level creator.">
+<meta property="og:title" content="Ram &amp; Pinion"><meta property="og:description" content="Build a machine, move the cargo. A contraption puzzle game for your phone."><meta property="og:type" content="website"><meta property="og:url" content="./"><meta property="og:image" content="./icon-512.png">
+<meta name="theme-color" content="#EAF2E3"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<title>Ram &amp; Pinion</title><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css"></head><body>
+<main id="map" hidden></main>
+<main id="game" hidden>
+  <canvas id="cv" aria-label="Building area"></canvas>
+  <header id="bar"></header><nav id="rail" aria-label="Tools"></nav><aside id="panel" hidden></aside>
+  <div id="note" hidden></div><div id="foot"></div><div id="levers"></div>
+  <div id="turn"><div><b>Turn your phone sideways</b><p>Building needs the width.</p><button class="big" id="turnbtn">Full screen, sideways</button><button class="flat" id="turnmap">Back to levels</button></div></div>
+</main>
+<div id="toast" role="status" aria-live="polite"></div>
+<dialog id="dlg"></dialog>
+<script type="module" src="js/app.js"></script></body></html>

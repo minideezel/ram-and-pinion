@@ -1,0 +1,8 @@
+<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#888}canvas{display:block;width:480px;height:270px}#o{display:grid;grid-template-columns:repeat(3,480px);gap:6px;padding:6px}</style><div id="o"></div>
+<script type="module">
+import Factory from '../game/vendor/box2d.js'; import { createSim } from '../game/js/sim.js'; import { LEVELS } from '../game/js/levels.js'; import { View, draw } from '../game/js/render.js'; import { player } from '../game/js/track.js';
+window.go = async (id, ex, times) => { const B = await Factory(), L = LEVELS[id], o = document.querySelector('#o'); o.innerHTML = ''; const s = createSim(B, L, ex.d), tick = player(ex.track), at = times || [0, 0.25, 0.5, 0.75, 0.97].map(f => f * ex.t);
+  const shot = (sim, note) => { const c = document.createElement('canvas'); o.append(c); const v = new View(c); v.resize(); const [x, y, w, h] = L.view; v.x = x + w / 2; v.y = y + h / 2; v.z = Math.min(v.w / w, v.h / h); draw(v, { level: L, design: ex.d, sim, grid: !sim, held: 0 }); const g = c.getContext('2d'); g.setTransform(2, 0, 0, 2, 0, 0); g.font = '12px sans-serif'; g.fillStyle = '#000'; g.fillText(`${id} ${note}`, 6, 14); };
+  shot(null, 'build'); let n = 0; for (const t of at) { while (s.t < t && !s.won && !s.lost) { tick(s, n); s.step(); n++; } shot(s, `${s.t.toFixed(1)}s ${s.won ? 'WON' : s.lost ? s.why : ''}`); } while (!s.won && !s.lost && s.t < ex.t + 2) { tick(s, n); s.step(); n++; } const r = { won: s.won, t: s.t }; s.destroy(); return r; };
+window.ready = true;
+</script>

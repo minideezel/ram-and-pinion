@@ -1,0 +1,8 @@
+// Lets heaps of loose things come to rest and stores where they end up. node solve/settle.mjs ids... Levels say which things with settle: 'props' and/or 'cargo'.
+import Factory from '../game/vendor/box2d.js'; import { writeFileSync } from 'node:fs'; import { createSim } from '../game/js/sim.js'; import { emptyDesign } from '../game/js/model.js';
+const file = import.meta.dirname + '/../game/js/levels/settled.js', store = S => writeFileSync(file, '// Written by solve/settle.mjs: [list, index, x, y, angle]\nexport const SETTLED = {\n' + Object.entries(S).map(([k, v]) => `  ${k}: ${JSON.stringify(v)},\n`).join('') + '};\n');
+const SETTLED = { ...(await import('../game/js/levels/settled.js?old')).SETTLED }; for (const id of process.argv.slice(2)) delete SETTLED[id]; store(SETTLED); const { LEVELS } = await import('../game/js/levels.js'); // start again from the heap as written
+const B = await Factory(), r = n => Math.round(n * 1e3) / 1e3;
+for (const id of process.argv.slice(2).map(Number)) { const L = LEVELS[id], s = createSim(B, { ...L, limit: null, movers: L.movers, cargo: L.cargo.map(c => ({ ...c, tough: 0, tilt: 0 })) }, emptyDesign()); for (let i = 0; i < 120 * 8; i++) s.step();
+  SETTLED[id] = ['props', 'cargo'].filter(k => L.settle?.includes(k)).flatMap(k => L[k].flatMap((c, i) => { if (k === 'cargo' && L.settle.includes('stones') && c.k !== 'stone') return []; const p = s[k === 'props' ? 'prop' : 'cargo'](i); return [[k, i, r(p.x), r(p.y), r(p.a)]]; })); const l = SETTLED[id]; console.log(id, l.length, 'things, x', Math.min(...l.map(q => q[2])), 'to', Math.max(...l.map(q => q[2])), 'y', Math.min(...l.map(q => q[3])), 'to', Math.max(...l.map(q => q[3]))); s.destroy(); }
+store(SETTLED);

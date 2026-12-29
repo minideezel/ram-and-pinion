@@ -1,0 +1,4 @@
+// Pictures of a simple machine on a level: node solve/tryout.mjs <id> <nothing|low|tall|tray|big> <speed> -> /tmp/rp/<id>.json, then solve/shots.mjs <id>
+import Factory from '../game/vendor/box2d.js'; import { writeFileSync } from 'node:fs'; import { LEVELS } from '../game/js/levels.js'; import * as M from '../game/js/model.js'; import { solve } from './kit.mjs'; import { simple } from './simple.mjs';
+const [id, name, v = 1] = process.argv.slice(2), B = await Factory(), L = LEVELS[id], d = Object.entries(simple).find(([k]) => k.startsWith(name))[1](L), r = solve(B, L, { d, run: function* (c) { yield* c.wait(+v < 1 ? 1.5 : 0); for (;;) { c.s.levers[0] = +v; yield; } } }, { max: 40 });
+console.log(id, name, r.won, r.t.toFixed(1), r.why); writeFileSync(`/tmp/rp/${id}.json`, JSON.stringify({ d, track: r.track, t: r.t }));
