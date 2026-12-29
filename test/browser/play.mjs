@@ -7,7 +7,7 @@ const drag = async (a, c, steps = 8) => { const [x, y] = await scr(a), [u, v] = 
 const tap = async q => { const [x, y] = await scr(q); await p.mouse.click(x, y); await wait(60); }, tool = async t => { await click(`[data-t=${t}]`); await wait(40); }, d = () => g(() => JSON.parse(game.ed.last)), near = (a, c, e = 0.03) => Math.abs(a - c) < e;
 const level = async n => { await p.goto(`${url}#${n}`); await wait(250); await p.reload({ waitUntil: 'networkidle0' }); await wait(1900); };
 
-await p.goto(url, { waitUntil: 'networkidle0' }); await click('[data-lv="3"]'); await wait(1900); ok('level opens from the map', await g(() => game.mode === 'build' && game.id === 3));
+await p.goto(url, { waitUntil: 'networkidle0' }); await p.waitForSelector('[data-lv="3"]', { timeout: 10000 }); await click('[data-lv="3"]'); await wait(1900); ok('level opens from the map', await g(() => game.mode === 'build' && game.id === 3));
 await drag([1, 0.3], [3.3, 0.5]); let m = await d(); ok('drag makes a plate', m.parts.length === 1, JSON.stringify(m.parts[0]?.pts)); await shot('plate');
 { const [q] = await p.evaluate(() => [game.ed.handles().filter(h => h.k === 'mid').map(h => h.q)]); const right = q.sort((a, c) => c[0] - a[0])[0]; ok('every side has a diamond that can be reached', q.length >= 2, `${q.length} shown`); const top = q.sort((a, c) => c[1] - a[1])[0]; await drag(top, [top[0], top[1] + 0.4]); m = await d(); ok('pulling a diamond adds a corner', m.parts[0].pts.length === 5); await shot('corner'); void right;
   await drag([top[0], top[1] + 0.4], [top[0], top[1] + 0.01]); m = await d(); ok('pushing it back in line removes it', m.parts[0].pts.length === 4); }
