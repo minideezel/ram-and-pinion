@@ -1,5 +1,6 @@
 // The running world: turns a level plus a machine into Box2D bodies and steps it.
-import { MATS, convexPieces, ccw, toWorld, endPos, weldGroups, dist, edgeDist, reach, inside, area2 } from './model.js';
+import { MATS, convexPieces, ccw, toWorld, endPos, weldGroups, dist, edgeDist, reach, inside, area2, isMagnet, isSteel, magnetSize } from './model.js';
+import { createMagnets } from './magnet.js';
 import { cargoShapes, propShapes } from './shapes.js';
 export const HZ = 120, SUB = 4, HOLD = 0.5; // cargo must sit in the zone this long
 const TERRAIN = 1, CARGO = 2, LAYER = [4, 8, 16], ALL = 0xffff, DEG = Math.PI / 180;
@@ -69,10 +70,17 @@ export function createSim(B, level, design) {
     drives.push({ j: c, len, id: c.id, ends: [[a, p], [b, q]], load: () => Math.abs(B.b2DistanceJoint_GetCurrentMotorForce(id)) / c.force, set: v => { const l = v && len(); B.b2DistanceJoint_SetTargetMotorSpeed(id, v > 0 ? (l < top ? v * c.out : 0) : v < 0 ? (l > c.len ? v * c.in : 0) : 0); } });
   }
   for (const o of trash.reverse()) o.delete?.();
+  const S = B.b2Scratch_GetPointer(), F = n => new Float64Array(B.HEAPU8.buffer, S, n), read = b => { B.b2Body_GetTransformInto(b.id, S); const f = F(4); return [f[0], f[1], f[2], f[3]]; };
+
+  // ---- magnets ---- they pull steel parts on their own layer, and everything in the level that is made of steel
+  const local = (b, [x, y]) => [(x - b.x) * b.c0 + (y - b.y) * b.s0, (y - b.y) * b.c0 - (x - b.x) * b.s0], own = design.parts.filter(isMagnet), isMetal = o => o.metal ?? o.look === 'steel', flat = list => list.map(s => s.r ? { r: s.r, x: 0, y: 0 } : { pts: s.pts });
+  const magnets = own.length ? createMagnets(B, world, own.map(p => { const b = partBody.get(p.id).b, [u, v] = p.pts.slice(0, 2).map(q => local(b, toWorld(p, q))), s = magnetSize(p), not = new Set(); for (const j of design.joints) if (j.k !== 'weld') { const at = j.at.map(e => groups.get(grp.get(e.p))); if (at.includes(b)) for (const o of at) not.add(o); } return { p, b, x: (u[0] + v[0]) / 2, y: (u[1] + v[1]) / 2, ux: (v[0] - u[0]) / s, uy: (v[1] - u[1]) / s, not, alone: design.parts.every(q => q === p || partBody.get(q.id).b !== b) }; }), [
+    ...design.parts.filter(isSteel).map(p => { const b = partBody.get(p.id).b; return { b, layer: p.l, shapes: [p.k === 'w' ? { r: p.r, x: p.x - b.x, y: p.y - b.y } : { pts: p.pts.map(q => local(b, toWorld(p, q))) }] }; }),
+    ...level.cargo.flatMap((c, i) => isMetal(c) ? [{ b: cargo[i], shapes: flat(cargoShapes(c)) }] : []), ...(level.props || []).flatMap((p, i) => isMetal(p) && !p.rope ? [{ b: props[i], shapes: flat(propShapes(p)), out: () => sim.out(i) }] : []),
+    ...level.solids.flatMap(q => q.metal ? [{ b: ground, shapes: [{ pts: q.pts }] }] : []), ...movers.flatMap(o => o.m.metal ? [{ b: o.b, shapes: [{ pts: o.m.pts.map(q => local(o.b, q)) }] }] : []),
+  ], read) : null;
 
   // ---- reading the world ----
-  const S = B.b2Scratch_GetPointer(), F = n => new Float64Array(B.HEAPU8.buffer, S, n), read = b => { B.b2Body_GetTransformInto(b.id, S); const f = F(4); return [f[0], f[1], f[2], f[3]]; };
- 
   const pose = b => { const [x, y, c, s] = read(b); return { x, y, a: Math.atan2(s, c) }; };
   const partHulls = new Map(design.parts.filter(p => p.k === 'p').map(p => [p.id, convexPieces(p.pts)])), cargoHulls = level.cargo.map(c => cargoShapes(c)), propHulls = (level.props || []).map(p => propShapes(p));
   // does any part, cargo or loose thing reach into this rectangle?
@@ -116,13 +124,14 @@ export function createSim(B, level, design) {
         const [x, y] = read(o.b); B.b2Body_SetLinearVelocityXY(o.b.id, (o.b.x + m.to[0] * o.f - x) / dt, (o.b.y + m.to[1] * o.f - y) / dt);
       }
       level.props?.forEach((p, i) => { // t: when it appears. every: seconds until it goes back up and falls again.
-        const o = props[i]; if (!p.t || sim.t < (o.next ?? p.t)) return; if (!o.out) { o.out = true; B.b2Body_Enable(o.id); } else { B.b2Body_SetTransform(o.id, V(p.x, p.y), keep(B.b2MakeRot(p.a || 0))); B.b2Body_SetLinearVelocityXY(o.id, 0, 0); B.b2Body_SetAngularVelocity(o.id, 0); }
+        const o = props[i]; if (!p.t || sim.t < (o.next ?? p.t)) return; magnets?.drop(o); if (!o.out) { o.out = true; B.b2Body_Enable(o.id); } else { B.b2Body_SetTransform(o.id, V(p.x, p.y), keep(B.b2MakeRot(p.a || 0))); B.b2Body_SetLinearVelocityXY(o.id, 0, 0); B.b2Body_SetAngularVelocity(o.id, 0); }
         o.next = p.every ? (o.next ?? p.t) + p.every : Infinity;
       });
       if (level.flip) { const w = sim.buttons[level.flip.button] ? -g0 : g0; if (w !== g) { g = w; B.b2World_SetGravityXY(world, 0, g); } }
       if (level.wind) { const w = level.wind; sim.windy = sim.t % (w.on + w.off) < w.on; if (sim.windy) for (const b of cargo) { const x = read(b)[0]; if (x > w.from && x < w.to) B.b2Body_ApplyForceToCenterXY(b.id, w.force, 0, true); } }
       for (const l of level.links || []) if (l.oneWay) { const b = props[l.b]; if (B.b2Body_GetAngularVelocity(b.id) * l.oneWay < 0) B.b2Body_SetAngularVelocity(b.id, 0); } // a wheel with a catch
-      B.b2World_Step(world, dt, SUB); sim.t += dt; ticks++;
+      if (magnets) { magnets.switch(sim.levers); magnets.pull(); }
+      B.b2World_Step(world, dt, SUB); sim.t += dt; ticks++; magnets?.weigh();
       for (const [w, o] of turned) { const a = pose(props[w.prop]).a; let d = a - o.last; d -= Math.round(d / 2 / Math.PI) * 2 * Math.PI; o.sum += d; o.last = a; sim.turned = o.sum / DEG; }
       cargo.forEach((b, i) => { const c = level.cargo[i]; if (c.tough) { const v = velocity(b), h = speeds[i]; h.push(v); if (h.length > 4) { const o = h.shift(); if (sim.t > 0.1 && Math.hypot(v[0] - o[0], v[1] - o[1] - g * dt * 4) > c.tough) lose('broke'); } } if (c.tilt && Math.abs(pose(b).a) > c.tilt * DEG) lose('tipped'); if (c.frail) { const [x, y] = read(b); if (props.some((o, k) => { if (level.props[k].t && !o.out) return false; const [u, v] = read(o); if (!level.props[k].r || Math.hypot(u - x, v - y) > c.r + level.props[k].r + 0.015) return false; return o.fast > 2 || Math.hypot(...velocity(o)) > 2; })) lose('broke'); } if (read(b)[1] < level.view[1] - 3) lose('fell'); });
       if (level.cargo.some(c => c.frail)) for (const o of props) o.fast = Math.hypot(...velocity(o)); // how fast each rock was going just before it hit
@@ -134,6 +143,7 @@ export function createSim(B, level, design) {
     cargo: i => pose(cargo[i]), prop: i => pose(props[i]), out: i => !level.props[i].t || !!props[i].out, mover: i => pose(movers[i].b), velocity: i => velocity(cargo[i]),
     load: id => drives.find(d => d.id === id)?.load() ?? 0, // share of a cylinder's strength in use, 0 to 1
     len: id => drives.find(d => d.id === id).len(),
+    magnets: magnets?.list ?? [], // { p, on, held, load: share of its strength in use, drops: how often the load tore off }
     hash: () => B.b2World_GetStateHash(world),
     destroy() { B.b2DestroyWorld(world); },
   };

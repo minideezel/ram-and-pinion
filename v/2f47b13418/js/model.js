@@ -6,11 +6,14 @@ export const MATS = {
   steel: { name: 'Steel', density: 28, friction: 0.7 },
   wood: { name: 'Wood', density: 10, friction: 0.65 },
   rubber: { name: 'Rubber', density: 16, friction: 1.7 },
+  magnet: { name: 'Magnet', density: 60, friction: 0.6, own: true }, // own: not a material to pick for a plate
 };
 export const LEVERS = ['A', 'B', 'C', 'D'];
-export const LIMITS = { corners: 24, parts: 60, wheel: [0.08, 0.9], len: [0.25, 4] };
+export const LIMITS = { corners: 24, parts: 60, wheel: [0.08, 0.9], len: [0.25, 4], magnet: [0.2, 0.8] };
 // A cylinder has one size: its closed length. Like a real one, most of the barrel is stroke, so fully out it is 1.9 times as long.
 export const STROKE = 0.9, reach = c => c.len * (1 + STROKE);
+// A magnet is a plate of a fixed shape: one size, its width. The size decides what it weighs and what it can hold. The face that pulls is the edge between its first two corners.
+export const isMagnet = p => p.m === 'magnet', isSteel = p => p.m === 'steel' || p.m === 'magnet', magnetPts = s => [[-s / 2, -s / 4], [s / 2, -s / 4], [s / 2, s / 4], [-s / 2, s / 4]], magnetSize = p => p.pts[1][0] - p.pts[0][0], magnetForce = s => 10000 * s * s;
 export const emptyDesign = () => ({ v: 1, next: 1, parts: [], joints: [], cyls: [] });
 export const clone = d => JSON.parse(JSON.stringify(d));
 
@@ -73,8 +76,9 @@ export const partMass = p => partArea(p) * MATS[p.m].density;
 export function centroid(p) { if (p.k === 'w') return [p.x, p.y]; let A = 0, x = 0, y = 0; p.pts.forEach((a, i) => { const b = p.pts[(i + 1) % p.pts.length], c = a[0] * b[1] - b[0] * a[1]; A += c; x += (a[0] + b[0]) * c; y += (a[1] + b[1]) * c; }); return toWorld(p, [x / 3 / A, y / 3 / A]); }
 export const designMass = d => d.parts.reduce((s, p) => s + partMass(p), 0);
 // Pins and welds are free. Everything else counts as one part.
-export const counts = d => ({ plate: d.parts.filter(p => p.k === 'p').length, wheel: d.parts.filter(p => p.k === 'w').length, motor: d.joints.filter(j => j.k === 'motor').length, cyl: d.cyls.length });
-export const partCount = d => { const c = counts(d); return c.plate + c.wheel + c.motor + c.cyl; };
+export const kindOf = p => p.k === 'w' ? 'wheel' : isMagnet(p) ? 'magnet' : 'plate';
+export const counts = d => { const c = { plate: 0, wheel: 0, motor: d.joints.filter(j => j.k === 'motor').length, cyl: d.cyls.length, magnet: 0 }; for (const p of d.parts) c[kindOf(p)]++; return c; };
+export const partCount = d => d.parts.length + d.joints.filter(j => j.k === 'motor').length + d.cyls.length;
 export const contains = (p, q, pad = 0) => p.k === 'w' ? dist([p.x, p.y], q) <= p.r + pad : (() => { const l = toLocal(p, q); return inside(p.pts, l) || (pad > 0 && edgeDist(p.pts, l) <= pad); })();
 export const extent = p => p.k === 'w' ? [[p.x - p.r, p.y - p.r], [p.x + p.r, p.y + p.r]] : worldPts(p);
 
@@ -86,14 +90,14 @@ export function weldGroups(d) {
 }
 
 // What a level does not allow. kit: how many of each part (any: total, corners: per plate). rules: auto (no levers), len / force (cylinder limits), speed (motors run at exactly this), no: kinds you may not use, max: most parts in total.
-const NAME = { plate: ['plate', 'plates'], wheel: ['wheel', 'wheels'], motor: ['motor', 'motors'], cyl: ['cylinder', 'cylinders'] };
+const NAME = { plate: ['plate', 'plates'], wheel: ['wheel', 'wheels'], motor: ['motor', 'motors'], cyl: ['cylinder', 'cylinders'], magnet: ['magnet', 'magnets'] };
 export const roomFor = (level, d, kind) => { const c = counts(d), k = level.kit, r = level.rules || {}; if (r.no?.includes(kind)) return `No ${NAME[kind][1]} in this level.`; if (r.max && partCount(d) >= r.max) return `Only ${r.max} parts here.`; if (!k) return null; if (k.any) return partCount(d) >= k.any ? `Only ${k.any} parts here.` : null; const n = k[kind] || 0; return c[kind] < n ? null : n ? `This kit has only ${n} ${NAME[kind][n > 1 ? 1 : 0]}.` : `This kit has no ${NAME[kind][1]}.`; };
 export function ruleBreaks(level, d) {
   const c = counts(d), k = level.kit, r = level.rules || {}, out = []; for (const x of r.no || []) if (c[x]) out.push(`No ${NAME[x][1]} in this level.`);
   if (k?.any) { if (partCount(d) > k.any) out.push(`Only ${k.any} parts here.`); } else if (k) for (const x in c) if (c[x] > (k[x] || 0)) out.push(k[x] ? `This kit has only ${k[x]} ${NAME[x][k[x] > 1 ? 1 : 0]}.` : `This kit has no ${NAME[x][1]}.`);
   if (r.max && partCount(d) > r.max) out.push(`Only ${r.max} parts here.`);
   if (k?.corners && d.parts.some(p => p.k === 'p' && p.pts.length > k.corners)) out.push(`A plate can have ${k.corners} corners here.`);
-  if (r.auto && (d.cyls.some(q => q.mode === 'live') || d.joints.some(j => j.k === 'motor' && j.mode === 'live'))) out.push('Everything has to be set to Auto here.');
+  if (r.auto && (d.cyls.some(q => q.mode === 'live') || d.joints.some(j => j.k === 'motor' && j.mode === 'live') || d.parts.some(p => isMagnet(p) && p.mode === 'live'))) out.push('Everything has to be set to Auto here.');
   if (r.len && d.cyls.some(q => q.len > r.len + 0.001)) out.push(`Cylinders can be ${r.len} m long at most here.`);
   if (r.force && d.cyls.some(q => q.force > r.force)) out.push(`Cylinders push with ${r.force / 1000} kN at most here.`);
   if (r.speed && d.joints.some(j => j.k === 'motor' && j.speed !== r.speed)) out.push(`The motor always runs at ${Math.round(r.speed / 6)} rpm here.`);
@@ -101,7 +105,7 @@ export function ruleBreaks(level, d) {
 }
 
 const many = (n, k) => `${n} ${NAME[k][n === 1 ? 0 : 1]}`;
-export const kitText = k => k.any ? `any ${k.any} parts` : ['wheel', 'motor', 'cyl', 'plate'].filter(x => k[x]).map(x => many(k[x], x)).join(', ') + (k.corners ? `, up to ${k.corners} corners` : '');
+export const kitText = k => k.any ? `any ${k.any} parts` : ['wheel', 'motor', 'cyl', 'magnet', 'plate'].filter(x => k[x]).map(x => many(k[x], x)).join(', ') + (k.corners ? `, up to ${k.corners} corners` : '');
 export function kitLeft(k, d) { const c = counts(d); if (k.any) { const n = k.any - partCount(d); return n > 0 ? `${n} of ${k.any} parts left` : `All ${k.any} parts used`; } const left = Object.keys(c).filter(x => (k[x] || 0) > c[x]).map(x => many(k[x] - c[x], x)); return left.length ? `Left: ${left.join(', ')}` : 'Whole kit used'; }
 const THING = { crate: 'crate', ball: 'ball', egg: 'egg', bottle: 'bottle', vase: 'vase', stone: 'stone' };
 // The special rules of a level in short sentences, for the goal card.
@@ -115,6 +119,14 @@ export function ruleText(level) {
 export const allows = (level, kind) => !level.rules?.no?.includes(kind) && (!level.kit || !!level.kit.any || !!level.kit[kind]);
 export const freshMotor = level => ({ ...DEFAULT_MOTOR, ...(level.rules?.auto ? { mode: 'auto' } : {}), ...(level.rules?.speed ? { speed: level.rules.speed } : {}) });
 export const freshCyl = level => ({ ...(level.rules?.auto ? { mode: 'auto' } : {}), ...(level.rules?.force ? { force: Math.min(DEFAULT_CYL.force, level.rules.force) } : {}) });
+export const freshMagnet = level => ({ ...DEFAULT_MAGNET, ...(level.rules?.auto ? { mode: 'auto' } : {}) });
+// What a motor, cylinder or magnet can pass on to another of its kind. Whatever depends on where it sits (length, side, layer) stays its own. A magnet's power is its size.
+const SETTINGS = { motor: ['mode', 'lever', 'speed', 'torque', 'stop', 'dir'], cyl: ['mode', 'lever', 'out', 'in', 'force', 'dir'], magnet: ['mode', 'lever', 'dir', 'on'] };
+export const settingsOf = (kind, x) => ({ ...Object.fromEntries(SETTINGS[kind].filter(f => x[f] != null).map(f => [f, x[f]])), ...(kind === 'magnet' ? { size: +magnetSize(x).toFixed(3) } : {}) });
+export function giveSettings(level, kind, x, s) { // within the rules of the level it is in
+  const r = level.rules || {}; for (const f of SETTINGS[kind]) if (s[f] == null) delete x[f]; else x[f] = s[f]; if (kind === 'magnet' && Math.abs(magnetSize(x) - s.size) > 0.001) x.pts = magnetPts(s.size);
+  if (r.auto) x.mode = 'auto'; if (kind === 'cyl' && r.force) x.force = Math.min(x.force, r.force); if (kind === 'motor' && r.speed) x.speed = r.speed; return x;
+}
 export const maxLen = level => Math.min(LIMITS.len[1], level.rules?.len ?? 99);
 
 // How deep two convex outlines, or a disc and an outline, reach into each other.
@@ -157,12 +169,14 @@ export const joined = (d, a, b) => d.joints.some(j => j.at.some(e => e.p === a) 
 // Check data that came from outside (a shared link or old storage) before using it.
 export function validDesign(d) {
   const num = (...n) => n.every(x => typeof x === 'number' && Number.isFinite(x) && Math.abs(x) < 1e6);
+  const drive = x => ['auto', 'live'].includes(x.mode) && [0, 1, 2, 3].includes(x.lever) && [1, -1].includes(x.dir);
   try {
     if (d.v !== 1 || d.parts.length > LIMITS.parts || d.joints.length > 200 || d.cyls.length > 40) return false;
     const ids = new Set([0]);
     for (const p of d.parts) { if (!num(p.id, p.x, p.y, p.a, p.l) || p.id < 1 || ids.has(p.id) || ![0, 1, 2].includes(p.l) || !MATS[p.m]) return false; ids.add(p.id);
-      if (p.k === 'w') { if (!num(p.r) || p.r < 0.05 || p.r > 1) return false; } else if (p.k !== 'p' || p.pts.length < 3 || p.pts.length > LIMITS.corners || !p.pts.every(q => q.length === 2 && num(...q)) || tangled(p.pts) || Math.abs(area2(p.pts)) < 1e-3) return false; }
-    const end = e => ids.has(e.p) && num(e.x, e.y), drive = x => ['auto', 'live'].includes(x.mode) && [0, 1, 2, 3].includes(x.lever) && [1, -1].includes(x.dir);
+      if (p.k === 'w') { if (!num(p.r) || p.r < 0.05 || p.r > 1) return false; } else if (p.k !== 'p' || p.pts.length < 3 || p.pts.length > LIMITS.corners || !p.pts.every(q => q.length === 2 && num(...q)) || tangled(p.pts) || Math.abs(area2(p.pts)) < 1e-3) return false;
+      if (isMagnet(p)) { if (p.k !== 'p' || p.pts.length !== 4 || !drive(p)) return false; const s = magnetSize(p); if (!(s > LIMITS.magnet[0] - 0.002 && s < LIMITS.magnet[1] + 0.002) || magnetPts(s).some((q, i) => dist(q, p.pts[i]) > 0.002)) return false; } }
+    const end = e => ids.has(e.p) && num(e.x, e.y);
     for (const j of d.joints) if (!['pin', 'weld', 'motor'].includes(j.k) || j.at.length < 2 || !j.at.every(end) || (j.k === 'motor' && !(num(j.speed, j.torque) && drive(j)))) return false;
     for (const c of d.cyls) if (!end(c.a) || !end(c.b) || !num(c.len, c.out, c.in, c.force) || c.len < 0.1 || c.len > 10 || !drive(c)) return false;
     d.next = Math.max(d.next | 0, 1 + Math.max(...ids, ...d.joints.map(j => j.id | 0), ...d.cyls.map(c => c.id | 0))); return true;
@@ -179,12 +193,14 @@ export function readDesign(raw) {
 
 // ---------- building blocks shared by the editor and the reference solutions ----------
 export const DEFAULT_MOTOR = { speed: 240, torque: 250, stop: 'brake', dir: 1, lever: 0, mode: 'live' };
+export const DEFAULT_MAGNET = { mode: 'live', lever: 2, dir: 1 }; // on: 1 = switched on from the start
 export const DEFAULT_CYL = { out: 0.4, in: 0.4, force: 8000, dir: 1, lever: 1, mode: 'live', l: 1 };
 export function addPlate(d, pts, o = {}) { // world outline in, stored around its own middle
   const q = ccw(pts), x = q.reduce((s, p) => s + p[0], 0) / q.length, y = q.reduce((s, p) => s + p[1], 0) / q.length;
   const p = { id: d.next++, k: 'p', pts: q.map(a => [a[0] - x, a[1] - y]), x, y, a: 0, m: 'steel', l: 1, ...o }; d.parts.push(p); return p;
 }
 export function addWheel(d, x, y, r, o = {}) { const p = { id: d.next++, k: 'w', r, x, y, a: 0, m: 'rubber', l: 1, ...o }; d.parts.push(p); return p; }
+export function addMagnet(d, x, y, s, o = {}) { const p = { id: d.next++, k: 'p', pts: magnetPts(s), x, y, a: 0, m: 'magnet', l: 1, ...DEFAULT_MAGNET, ...o }; d.parts.push(p); return p; } // a: 0 looks down
 export const endAt = (d, part, q) => { if (!part) return { p: 0, x: q[0], y: q[1] }; const l = toLocal(part, q); return { p: part.id, x: l[0], y: l[1] }; };
 export function addJoint(d, k, q, parts, o = {}) { const j = { id: d.next++, k, at: parts.map(p => endAt(d, p, q)), ...(k === 'motor' ? DEFAULT_MOTOR : {}), ...o }; d.joints.push(j); return j; }
 export function addCyl(d, a, pa, b, pb, o = {}) {
