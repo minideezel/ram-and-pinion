@@ -1,5 +1,6 @@
 // Building: tools, gestures, selection, undo. Knows nothing about the page around it except the hooks it is given.
 import * as M from './model.js'; import * as P from './pose.js'; import { C, dot, diamond, cylinder, label, magnet } from './render.js';
+const WORD = { motor: 'motor', cyl: 'cylinder', magnet: 'magnet' };
 const SNAP = 0.05, snap = v => Math.round(v / SNAP) * SNAP, snapQ = q => [snap(q[0]), snap(q[1])];
 
 export class Editor {
@@ -52,6 +53,7 @@ export class Editor {
     const near = this.handles().map(h => [h, M.dist(h.q, q)]).filter(a => a[1] < this.px(22)).sort((a, b) => a[1] - b[1] || 0)[0]?.[0];
     if (near) { this.act = { ...near, from: q }; if (near.k === 'turn') { const s = this.selected(); this.act.off = s.a - Math.atan2(s.x - q[0], q[1] - s.y); } if (near.k === 'mid') { const p = this.selected(); p.pts.splice(near.i + 1, 0, M.toLocal(p, near.q)); this.act = { k: 'corner', i: near.i + 1, from: q, moved: true, flat: true }; } return; }
     const t = this.tool; this.act = { k: 'tap', from: q, tool: t };
+    const hung = t === 'pose' && this.level.road && this.on.crate?.at(q); if (hung) { this.act = { k: 'crate', from: q, off: hung }; return; } // the crate you take along hangs on the garage crane
     if (t === 'pose') { const p = this.partAt(q); if (p) this.act = { k: 'drag', id: p.id, local: M.toLocal(p, q), from: q }; else this.act = { k: 'pan', from: q }; }
     if (t === 'plate') this.act = { k: 'rect', from: q, a: snapQ(q), b: snapQ(q) };
     if (t === 'wheel') this.act = { k: 'wheel', from: q, c: this.snapWheel(q), r: this.r };
@@ -64,6 +66,7 @@ export class Editor {
     const a = this.act; if (!a) return; if (!a.moved && M.dist(a.from, q) < this.px(5)) return; a.moved = true; const s = this.selected();
     if (a.k === 'pan') { this.view.x -= q[0] - a.from[0]; this.view.y -= q[1] - a.from[1]; }
     if (a.k === 'drag') { const r = P.drag(this.d, a.id, a.local, q); if ((r === 'bolted' || r === 'held') && !a.told) { a.told = true; this.on.toast(r === 'held' ? 'That part is held still. Turn it off in its settings to move it.' : 'That part is welded to the level.'); } this.check(); }
+    if (a.k === 'crate') this.on.crate.to(q[0] - a.off[0], q[1] - a.off[1]);
     if (a.k === 'corner') { s.pts[a.i] = M.toLocal(s, snapQ(q)); a.tangled = M.tangled(s.pts) || Math.abs(M.area2(s.pts)) < 0.008; a.flat = s.pts.length > 3 && this.offLine(s, a.i) < this.px(8); }
     if (a.k === 'radius') { s.r = Math.min(M.LIMITS.wheel[1], Math.max(M.LIMITS.wheel[0], snap(M.dist([s.x, s.y], q)))); this.r = s.r; }
     if (a.k === 'size') { this.s = this.wide(2 * (M.toLocal(s, q)[0] - this.px(11))); s.pts = M.magnetPts(this.s); }
@@ -73,6 +76,7 @@ export class Editor {
     if (a.k === 'wheel') a.r = Math.min(M.LIMITS.wheel[1], Math.max(M.LIMITS.wheel[0], snap(M.dist(a.c, q))));
     if (a.k === 'magnet') a.s = this.wide(2 * M.dist(a.c, q));
     if (a.k === 'cyl') a.b = q;
+    if (['corner', 'size', 'radius', 'turn', 'joint', 'end'].includes(a.k) && !a.tangled) this.check(); // red goes away the moment it is right, not when the finger lifts
   }
   wide(s) { return +Math.min(M.LIMITS.magnet[1], Math.max(M.LIMITS.magnet[0], snap(s))).toFixed(2); }
   offLine(p, i) { const n = p.pts.length, a = p.pts[(i + n - 1) % n], b = p.pts[(i + 1) % n], c = p.pts[i], L = M.dist(a, b) || 1, t = ((c[0] - a[0]) * (b[0] - a[0]) + (c[1] - a[1]) * (b[1] - a[1])) / L / L; if (M.dist(c, a) < 0.02 || M.dist(c, b) < 0.02) return 0; return t > 0 && t < 1 ? M.segDist(c, a, b) : 1e9; }
@@ -85,6 +89,7 @@ export class Editor {
   fitCyl(c) { const L = M.cylLen(this.d, c); if (L < c.len) c.len = Math.max(M.LIMITS.len[0], L); else if (L > M.reach(c)) c.len = L / (1 + M.STROKE); }
   up(q) {
     const a = this.act; this.act = null; if (!a) return; const tapped = !a.moved, s = this.selected();
+    if (a.k === 'crate') { if (tapped) this.tapSelect(q); else this.on.crate.done(); return; }
     if (a.k === 'corner') { if (a.tangled) { this.d = JSON.parse(this.last); this.on.toast('Edges cannot cross.'); } else { if (a.flat) s.pts.splice(a.i, 1); this.reshaped(); } this.commit(); return; }
     if (a.k === 'size') { if (!tapped) { this.reshaped(); this.commit(); } return; }
     if (['radius', 'turn', 'end', 'joint'].includes(a.k)) { if (!tapped) { P.settle(this.d); this.commit(); } else if (this.tool === 'pose') this.tapSelect(q); else this.tapTool(this.tool, q); return; }
@@ -130,7 +135,36 @@ export class Editor {
   set(f, done = true) { const s = this.selected(); if (!s) return; f(s); if (done) this.commit(); else this.check(); }
   stretch(c, L) { P.stretch(this.d, c.id, L); this.check(); }
   remove() { const s = this.sel; if (!s) return; if (s.t === 'part') M.removePart(this.d, s.id); else if (s.t === 'joint') this.d.joints = this.d.joints.filter(j => j.id !== s.id); else this.d.cyls = this.d.cyls.filter(c => c.id !== s.id); this.select(null); this.commit(); }
-  copy() { const p = this.selected(); if (this.sel?.t !== 'part' || !this.room(M.kindOf(p))) return; const n = { ...M.clone(p), id: this.d.next++, x: p.x + 0.2, y: p.y + 0.2 }; delete n.hold; this.d.parts.push(n); this.commit(); this.select('part', n.id); }
+  // ---------- settings from one motor, cylinder or magnet to another ----------
+  gear() { const s = this.selected(), t = this.sel?.t; return !s ? null : t === 'cyl' ? 'cyl' : t === 'joint' ? (s.k === 'motor' ? 'motor' : null) : M.isMagnet(s) ? 'magnet' : null; } // which kind with settings is selected
+  same(kind) { return kind === 'cyl' ? this.d.cyls : kind === 'motor' ? this.d.joints.filter(j => j.k === 'motor') : this.d.parts.filter(M.isMagnet); }
+  differs(x, kind, s) { return JSON.stringify(M.settingsOf(kind, M.giveSettings(this.level, kind, M.clone(x), s))) !== JSON.stringify(M.settingsOf(kind, x)); }
+  copySet() { const kind = this.gear(); if (!kind) return false; this.clip = { kind, s: M.settingsOf(kind, this.selected()) }; this.on.toast(`Settings copied. Now select another ${WORD[kind]} and paste them.`); return true; }
+  canPaste() { const kind = this.gear(); return !!kind && this.clip?.kind === kind && this.differs(this.selected(), kind, this.clip.s); }
+  pasteSet() { const kind = this.gear(), c = this.clip; if (!kind || !c?.s) { this.on.toast(c?.s ? `Select a ${WORD[c.kind]} to paste these settings.` : 'Copy the settings of a motor, cylinder or magnet first.'); return; } if (c.kind !== kind) { this.on.toast(`These settings are from a ${WORD[c.kind]}. They do not fit a ${WORD[kind]}.`); return; } this.#give([this.selected()], kind, c.s); this.on.toast('Settings pasted.'); }
+  spread() { const kind = this.gear(); if (!kind) return; const all = this.same(kind), s = M.settingsOf(kind, this.selected()); this.#give(all, kind, s); this.on.toast(`All ${all.length} ${WORD[kind]}s have the same settings now.`); }
+  #give(list, kind, s) { for (const x of list) M.giveSettings(this.level, kind, x, s); if (kind === 'magnet') this.reshaped(); this.commit(); }
+  // Copy and paste as on any computer: a part comes out as a new one, a motor or cylinder passes on its settings.
+  pick() { const s = this.selected(); if (!s) return false; if (this.sel.t !== 'part') return this.copySet(); this.clip = { part: M.clone(s) }; this.on.toast('Copied.'); return true; }
+  put() {
+    const c = this.clip, p = c?.part; if (!p) { this.pasteSet(); return; } if (!this.room(M.kindOf(p))) return; const [x, y] = this.view.toScreen([p.x + 0.2, p.y + 0.2]); if (x < 90 || y < 60 || x > this.view.w - 20 || y > this.view.h - 20) { const m = snapQ([this.view.x, this.view.y]); p.x = m[0] - 0.2; p.y = m[1] - 0.2; } // from another level it may be far away: into the middle then
+    this.#add(p); c.part = M.clone(this.selected());
+  }
+
+  // ---------- by keyboard ----------
+  crew() { // the selected thing with everything attached to it, or null if that cannot move as a whole
+    const s = this.sel, x = this.selected(), id = !x ? 0 : s.t === 'part' ? x.id : s.t === 'joint' ? x.at.find(e => e.p)?.p : x.a.p || x.b.p; if (!id) return null; const { ids, bolted } = P.component(this.d, id), all = this.d.parts.filter(p => ids.has(p.id));
+    if (bolted || all.some(p => p.hold)) { this.on.toast(bolted ? 'It is attached to the level. Drag it to pose it.' : 'A part of it is held still. Release that first.'); return null; } return all;
+  }
+  nudge(dx, dy) { if (!this.sel) return false; for (const p of this.crew() || []) { p.x += dx; p.y += dy; } this.check(); return true; }
+  rotate(by) {
+    const s = this.selected(), all = s && this.crew(); if (!all) return; const c = this.sel.t === 'part' ? [s.x, s.y] : this.sel.t === 'joint' ? M.jointPos(this.d, s) : M.endPos(this.d, s.a); if (all.length === 1) by = Math.round((s.a + by) / by) * by - s.a;
+    for (const p of all) { const r = M.rot(by, p.x - c[0], p.y - c[1]); p.x = c[0] + r[0]; p.y = c[1] + r[1]; p.a = Math.atan2(Math.sin(p.a + by), Math.cos(p.a + by)); } this.check();
+  }
+  other() { const s = this.selected(), kind = this.gear(); if (kind === 'magnet') this.face((Math.round(s.a / (Math.PI / 2)) + 5) % 4); else if (kind) this.set(x => { x.dir = -x.dir; }); else this.flip(); } // the other way round, whatever that means for it
+  hold() { if (this.sel?.t === 'part') this.set(s => { if (s.hold) delete s.hold; else s.hold = 1; }); }
+  copy() { const p = this.selected(); if (this.sel?.t !== 'part' || !this.room(M.kindOf(p))) return; this.#add(p); }
+  #add(p) { if (M.MATS[p.m]?.road && !this.level.road) p = { ...p, m: 'steel' }; const n = { ...M.clone(p), id: this.d.next++, x: p.x + 0.2, y: p.y + 0.2 }; delete n.hold; this.d.parts.push(n); this.commit(); this.select('part', n.id); }
   reshaped() { const n = M.dropLoose(this.d); if (n) this.on.toast(n > 1 ? `${n} joints fell off that part.` : 'A joint fell off that part.'); } // joints that are no longer on the part they were in
   // Turns a magnet so that it pulls to one side (0 down, 1 right, 2 up, 3 left). One pin or weld may hold it already: then it turns around that.
   face(n) {
