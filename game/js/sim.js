@@ -1,5 +1,5 @@
 // The running world: turns a level plus a machine into Box2D bodies and steps it.
-import { MATS, convexPieces, ccw, toWorld, endPos, weldGroups, dist, edgeDist, reach, inside, area2, isMagnet, isSteel, magnetSize } from './model.js';
+import { MATS, convexPieces, ccw, toWorld, endPos, weldGroups, dist, edgeDist, reach, inside, area2, isMagnet, isSteel, magnetSize, holds } from './model.js';
 import { createMagnets } from './magnet.js';
 import { cargoShapes, propShapes } from './shapes.js';
 export const HZ = 120, SUB = 4, HOLD = 0.5; // cargo must sit in the zone this long
@@ -35,6 +35,7 @@ export function createSim(B, level, design) {
   }
   const movers = (level.movers || []).map(m => { const o = m.at || [0, 0], b = body('b2_kinematicBody', ...o), def = shapeDef(1, m.friction ?? 0.8, TERRAIN, ALL, 0, m.belt); for (const c of convexPieces(m.pts)) poly(b, def, c); return { m, b, f: 0 }; });
   const props = (level.props || []).map(p => { const b = body('b2_dynamicBody', p.x, p.y, p.a || 0); addShapes(b, propShapes(p), p.mass, p.friction ?? 0.6, p.rope ? 0 : TERRAIN, p.k === 'ball' ? 0.01 : 0); if (p.t) B.b2Body_Disable(b.id); return b; });
+  const decks = (level.decks || []).map(o => { const b = body('b2_staticBody', o.x + o.w / 2, o.y - o.h / 2); poly(b, shapeDef(12, 0.8, TERRAIN, ALL), [[o.x, o.y - o.h], [o.x + o.w, o.y - o.h], [o.x + o.w, o.y], [o.x, o.y]]); return { o, b, over: 0, load: 0, down: false }; }); // bridges that give way under too much weight
   const cargo = level.cargo.map(c => { const b = body('b2_dynamicBody', c.x, c.y, c.a || 0); addShapes(b, cargoShapes(c), c.mass, c.friction ?? 0.3, CARGO, c.k === 'ball' ? 0.004 : 0); return b; });
 
   // ---- machine ---- welded parts share one body
@@ -54,20 +55,20 @@ export function createSim(B, level, design) {
     const a = l.a == null ? ground : props[l.a], b = props[l.b]; if (!l.slide) { hinge(a, b, l.at, l.drag ?? 0.05, l.touch); continue; }
     const def = frames(keep(B.b2DefaultPrismaticJointDef()), a, b, l.at, l.at, l.slide.dir * DEG); def.enableLimit = true; def.lowerTranslation = l.slide.lo; def.upperTranslation = l.slide.hi; def.enableMotor = true; def.maxMotorForce = l.slide.hold; def.motorSpeed = 0; if (l.slide.spring) { def.enableSpring = true; def.hertz = l.slide.spring; def.dampingRatio = 0.7; } B.b2CreatePrismaticJoint(world, def);
   }
-  const drives = [];
+  const drives = [], weak = level.breaks ? [] : null, frail = (id, j, ends) => weak?.push({ id, j, holds: holds(design, ends), load: 0, peak: 0 }); // weak: joints that tear out when the load gets too big, only on the Long Haul
   for (const j of design.joints) {
     if (j.k === 'weld') continue; const at = j.at.map(e => ({ b: groups.get(grp.get(e.p)), q: endPos(design, e) })), seen = [at[0].b];
     for (const e of at.slice(1)) {
       if (seen.includes(e.b)) continue; const def = frames(keep(B.b2DefaultRevoluteJointDef()), at[0].b, e.b, at[0].q, e.q); if (at[0].b === ground || e.b === ground) def.base.collideConnected = clear.has(at[0].b === ground ? e.b : at[0].b); def.enableMotor = true; def.maxMotorTorque = j.k === 'motor' ? j.torque : 0.15; // a touch of friction in plain pins
-      const id = B.b2CreateRevoluteJoint(world, def); if (j.k === 'motor') drives.push({ j, set: v => { B.b2RevoluteJoint_EnableMotor(id, v !== 0 || j.stop !== 'coast'); B.b2RevoluteJoint_SetTargetMotorSpeed(id, -v * j.speed * DEG); } });
+      const id = B.b2CreateRevoluteJoint(world, def); frail(id, j, j.at); if (j.k === 'motor') drives.push({ j, set: v => { if (sim.gone.has(j.id)) return; B.b2RevoluteJoint_EnableMotor(id, v !== 0 || j.stop !== 'coast'); B.b2RevoluteJoint_SetTargetMotorSpeed(id, -v * j.speed * DEG); } });
       for (const s of seen.slice(1)) { const f = keep(B.b2DefaultFilterJointDef()); f.base.bodyIdA = s.id; f.base.bodyIdB = e.b.id; B.b2CreateFilterJoint(world, f); } seen.push(e.b);
     }
   }
   for (const c of design.cyls) {
     const a = groups.get(grp.get(c.a.p)), b = groups.get(grp.get(c.b.p)); if (a === b) continue; const p = endPos(design, c.a), q = endPos(design, c.b), L = dist(p, q), top = reach(c);
     const def = frames(keep(B.b2DefaultDistanceJointDef()), a, b, p, q); def.length = L; def.enableSpring = true; def.hertz = 0; def.enableLimit = true; def.minLength = Math.min(c.len, L); def.maxLength = Math.max(top, L); def.enableMotor = true; def.maxMotorForce = c.force; def.motorSpeed = 0; def.base.collideConnected = true;
-    const id = B.b2CreateDistanceJoint(world, def), len = () => B.b2DistanceJoint_GetCurrentLength(id);
-    drives.push({ j: c, len, id: c.id, ends: [[a, p], [b, q]], load: () => Math.abs(B.b2DistanceJoint_GetCurrentMotorForce(id)) / c.force, set: v => { const l = v && len(); B.b2DistanceJoint_SetTargetMotorSpeed(id, v > 0 ? (l < top ? v * c.out : 0) : v < 0 ? (l > c.len ? v * c.in : 0) : 0); } });
+    const id = B.b2CreateDistanceJoint(world, def), len = () => sim.gone.has(c.id) ? c.len : B.b2DistanceJoint_GetCurrentLength(id); frail(id, c, [c.a, c.b]);
+    drives.push({ j: c, len, id: c.id, ends: [[a, p], [b, q]], load: () => sim.gone.has(c.id) ? 0 : Math.abs(B.b2DistanceJoint_GetCurrentMotorForce(id)) / c.force, set: v => { if (sim.gone.has(c.id)) return; const l = v && len(); B.b2DistanceJoint_SetTargetMotorSpeed(id, v > 0 ? (l < top ? v * c.out : 0) : v < 0 ? (l > c.len ? v * c.in : 0) : 0); } });
   }
   for (const o of trash.reverse()) o.delete?.();
   const S = B.b2Scratch_GetPointer(), F = n => new Float64Array(B.HEAPU8.buffer, S, n), read = b => { B.b2Body_GetTransformInto(b.id, S); const f = F(4); return [f[0], f[1], f[2], f[3]]; };
@@ -110,9 +111,16 @@ export function createSim(B, level, design) {
   const turned = new Map(win.filter(w => w.k === 'turn').map(w => [w, { last: 0, sum: 0 }]));
   const met = w => w.k === 'buttons' ? sim.buttons.every(Boolean) : w.k === 'turn' ? Math.abs(turned.get(w).sum) >= w.deg * DEG : w.k === 'level' ? Math.abs(pose(props[w.prop]).a) < w.deg * DEG : props.every((b, i) => !level.props[i].mark || read(b)[1] < w.y); // 'below': every marked thing is under the line
   const speeds = cargo.map(() => []), velocity = b => { B.b2Body_GetLinearVelocityInto(b.id, S); const f = F(2); return [f[0], f[1]]; };
-  const lose = why => { if (!sim.won && !sim.lost) { sim.lost = true; sim.why = why; } };
+  const knocks = level.cargo.map(() => ({ n: 0, sum: 0, t: -1 })), knock = (i, v) => { const k = knocks[i]; if (sim.t - k.t > 0.25) { k.n++; k.sum += v; } else if (v > k.last) k.sum += v - k.last; else return; k.last = v; k.t = sim.t; }; // on the Long Haul a knock costs money instead of the level
+  const lose = why => { if (!level.road && !sim.won && !sim.lost) { sim.lost = true; sim.why = why; } };
   let ticks = 0, g = g0;
+  // ---- only on the Long Haul: wind on the machine, weak bridges, joints that tear out ----
+  const gusts = level.winds || [], sails = gusts.length ? [...groups.values()].filter(b => b !== ground).map(b => { const ys = design.parts.filter(p => partBody.get(p.id).b === b).flatMap(p => p.k === 'w' ? [p.y - p.r, p.y + p.r] : p.pts.map(q => toWorld(p, q)[1])); return [b, Math.max(...ys) - Math.min(...ys)]; }).concat(cargo.map((b, i) => [b, level.cargo[i].h || 2 * level.cargo[i].r])) : [];
+  const middle = b => { B.b2Body_GetWorldCenterInto(b.id, S); const f = F(2); return [f[0], f[1]]; }, loose = decks.length ? [...[...groups.values()].filter(b => b !== ground), ...cargo, ...props] : [], kg = new Map(loose.map(b => [b, B.b2Body_GetMass(b.id)]));
+  const weighDecks = () => { for (const d of decks) { if (d.down) continue; const { x, y, w } = d.o; d.load = loose.reduce((t, b) => { const c = middle(b); return t + (c[0] > x && c[0] < x + w && c[1] > y - 0.3 && c[1] < y + 2.6 ? kg.get(b) : 0); }, 0); d.over = d.load > d.o.holds ? d.over + 6 / HZ : 0; if (d.over > 0.35) { d.down = true; B.b2Body_SetType(d.b.id, B.b2BodyType.b2_dynamicBody); d.b.type = 'b2_dynamicBody'; } } };
+  const tear = () => { for (const w of weak) { if (w.gone) continue; B.b2Joint_GetConstraintForceInto(w.id, S); const f = F(2), now = Math.min(3, Math.sqrt(f[0] * f[0] + f[1] * f[1]) / w.holds); w.load += (now - w.load) * 0.08; if (w.load > w.peak) w.peak = w.load; if (w.load > 1) for (const o of weak) if (o.j === w.j && !o.gone) { o.gone = true; B.b2DestroyJoint(o.id); sim.gone.add(o.j.id); sim.torn.push(o.j.id); } } };
   const sim = {
+    gone: new Set(), torn: [], knocks, decks, // gone: joints that tore out
     slid: false, t: 0, held: 0, won: false, lost: false, why: null, levers: [0, 0, 0, 0], buttons: (level.buttons || []).map(() => false), got: 0, need, windy: false, half: false,
     step() {
       const dt = 1 / HZ;
@@ -120,7 +128,7 @@ export function createSim(B, level, design) {
       if (ticks % 4 === 0) { level.buttons?.forEach((b, i) => { sim.buttons[i] = (b.latch && sim.buttons[i]) || occupied(b.at); }); for (const m of movers) if (m.m.k === 'ferry') { const [x, y] = read(m.b); m.on = occupied([m.m.deck[0] + x - m.b.x, m.m.deck[1] + y - m.b.y, m.m.deck[2], m.m.deck[3]]); } }
       for (const o of movers) {
         const m = o.m; if (m.k === 'spin') { B.b2Body_SetAngularVelocity(o.b.id, m.speed * DEG); continue; }
-        if (m.k === 'gate' || m.k === 'ferry') { if (m.k === 'ferry') o.wait = o.on ? (o.wait || 0) + dt : 0; const want = (m.k === 'ferry' ? o.wait > (m.wait || 0) : [].concat(m.button).every(i => sim.buttons[i])) ? 1 : 0; o.f += Math.max(-dt / m.secs, Math.min(dt / m.secs, want - o.f)); if (m.timed && sim.t > m.timed) o.f = Math.min(1, (sim.t - m.timed) / m.secs); } else o.f = wave(m, sim.t + dt);
+        if (m.k === 'gate' || m.k === 'ferry') { if (m.k === 'ferry') o.wait = o.on ? (o.wait || 0) + dt : 0; const want = (m.k === 'ferry' ? o.wait > (m.wait || 0) : [].concat(m.button).every(i => sim.buttons[i])) ? 1 : 0; o.f += Math.max(-dt / (m.close ?? m.secs), Math.min(dt / m.secs, want - o.f)); if (m.timed && sim.t > m.timed) o.f = Math.min(1, (sim.t - m.timed) / m.secs); } else o.f = wave(m, sim.t + dt);
         const [x, y] = read(o.b); B.b2Body_SetLinearVelocityXY(o.b.id, (o.b.x + m.to[0] * o.f - x) / dt, (o.b.y + m.to[1] * o.f - y) / dt);
       }
       level.props?.forEach((p, i) => { // t: when it appears. every: seconds until it goes back up and falls again.
@@ -129,11 +137,13 @@ export function createSim(B, level, design) {
       });
       if (level.flip) { const w = sim.buttons[level.flip.button] ? -g0 : g0; if (w !== g) { g = w; B.b2World_SetGravityXY(world, 0, g); } }
       if (level.wind) { const w = level.wind; sim.windy = sim.t % (w.on + w.off) < w.on; if (sim.windy) for (const b of cargo) { const x = read(b)[0]; if (x > w.from && x < w.to) B.b2Body_ApplyForceToCenterXY(b.id, w.force, 0, true); } }
+      for (const w of gusts) if (sim.t % (w.on + w.off) < w.on) for (const [b, tall] of sails) { const [x] = read(b); if (x > w.from && x < w.to) B.b2Body_ApplyForceToCenterXY(b.id, w.force * tall, 0, true); }
+      if (decks.length && ticks % 6 === 0) weighDecks();
       for (const l of level.links || []) if (l.oneWay) { const b = props[l.b]; if (B.b2Body_GetAngularVelocity(b.id) * l.oneWay < 0) B.b2Body_SetAngularVelocity(b.id, 0); } // a wheel with a catch
       if (magnets) { magnets.switch(sim.levers); magnets.pull(); }
-      B.b2World_Step(world, dt, SUB); sim.t += dt; ticks++; magnets?.weigh();
+      B.b2World_Step(world, dt, SUB); sim.t += dt; ticks++; magnets?.weigh(); if (weak) tear();
       for (const [w, o] of turned) { const a = pose(props[w.prop]).a; let d = a - o.last; d -= Math.round(d / 2 / Math.PI) * 2 * Math.PI; o.sum += d; o.last = a; sim.turned = o.sum / DEG; }
-      cargo.forEach((b, i) => { const c = level.cargo[i]; if (c.tough) { const v = velocity(b), h = speeds[i]; h.push(v); if (h.length > 4) { const o = h.shift(); if (sim.t > 0.1 && Math.hypot(v[0] - o[0], v[1] - o[1] - g * dt * 4) > c.tough) lose('broke'); } } if (c.tilt && Math.abs(pose(b).a) > c.tilt * DEG) lose('tipped'); if (c.frail) { const [x, y] = read(b); if (props.some((o, k) => { if (level.props[k].t && !o.out) return false; const [u, v] = read(o); if (!level.props[k].r || Math.hypot(u - x, v - y) > c.r + level.props[k].r + 0.015) return false; return o.fast > 2 || Math.hypot(...velocity(o)) > 2; })) lose('broke'); } if (read(b)[1] < level.view[1] - 3) lose('fell'); });
+      cargo.forEach((b, i) => { const c = level.cargo[i]; if (c.tough) { const v = velocity(b), h = speeds[i]; h.push(v); if (h.length > 4) { const o = h.shift(); const hard = Math.hypot(v[0] - o[0], v[1] - o[1] - g * dt * 4); if (sim.t > 0.1 && hard > c.tough) { if (!level.road) lose('broke'); else if (sim.t > 1) knock(i, hard - c.tough); } } } if (c.tilt && Math.abs(pose(b).a) > c.tilt * DEG) lose('tipped'); if (c.frail) { const [x, y] = read(b); if (props.some((o, k) => { if (level.props[k].t && !o.out) return false; const [u, v] = read(o); if (!level.props[k].r || Math.hypot(u - x, v - y) > c.r + level.props[k].r + 0.015) return false; return o.fast > 2 || Math.hypot(...velocity(o)) > 2; })) lose('broke'); } if (read(b)[1] < level.view[1] - 3) lose('fell'); });
       if (level.cargo.some(c => c.frail)) for (const o of props) o.fast = Math.hypot(...velocity(o)); // how fast each rock was going just before it hit
       if (level.props) props.forEach((b, i) => { const p = level.props[i]; if (p.stand && Math.abs(pose(b).a) > 40 * DEG) lose('stack'); });
       if ((level.goals.length || win.length) && !sim.won) { sim.half = false; sim.got = level.goals.length ? delivered() : 0; const ok = !sim.lost && sim.got >= (level.goals.length ? need : 0) && win.every(met); sim.held = ok ? sim.held + dt : 0; if (sim.held >= (level.hold ?? HOLD)) sim.won = true; }
@@ -143,6 +153,7 @@ export function createSim(B, level, design) {
     cargo: i => pose(cargo[i]), prop: i => pose(props[i]), out: i => !level.props[i].t || !!props[i].out, mover: i => pose(movers[i].b), velocity: i => velocity(cargo[i]),
     load: id => drives.find(d => d.id === id)?.load() ?? 0, // share of a cylinder's strength in use, 0 to 1
     len: id => drives.find(d => d.id === id).len(),
+    strain: id => weak?.reduce((m, w) => w.j.id === id && !w.gone ? Math.max(m, w.load) : m, 0) ?? 0, peaks: () => new Map((weak || []).map(w => [w.j.id, w.peak])), deck: i => pose(decks[i].b), // strain: 1 is where it tears
     magnets: magnets?.list ?? [], // { p, on, held, load: share of its strength in use, drops: how often the load tore off }
     hash: () => B.b2World_GetStateHash(world),
     destroy() { B.b2DestroyWorld(world); },

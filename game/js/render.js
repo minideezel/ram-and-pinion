@@ -4,7 +4,7 @@ import { KNOB, cargoShapes, propShapes } from './shapes.js';
 export const C = {
   bg: '#EAF2E3', minor: '#DCE9D4', major: '#C3D8BC', ink: '#16302B', ground: '#B4CBAF', edge: '#2F5D50', hatch: '#8FB08B',
   steel: '#7C9DB3', wood: '#DDA64F', rubber: '#3A4046', rubberPlate: '#6A727B', hub: '#C9D3D6', barrel: '#F3BA2F', rod: '#EEF2F3', arrow: '#C8EC4A',
-  move: '#8F80C4', moveEdge: '#4C3F80', ice: '#A9D8E6', stone: '#A3AAA0', brick: '#B9866A',
+  alu: '#C3CFD3', move: '#8F80C4', moveEdge: '#4C3F80', ice: '#A9D8E6', stone: '#A3AAA0', brick: '#B9866A',
   yoke: '#4B5C66', copper: '#C9824A',
   cargo: '#E4512F', cargoLight: '#F6A58F', zone: '#2A6DB5', ui: '#FBFDF8', bad: '#E4512F',
 };
@@ -12,7 +12,7 @@ const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 export const mix = (a, b, t) => { const x = hex(a), y = hex(b); return `rgb(${x.map((v, i) => Math.round(v + (y[i] - v) * t)).join()})`; };
 const memo = new Map(), mx = (a, b, t) => { const k = a + b + t; if (!memo.has(k)) memo.set(k, mix(a, b, t)); return memo.get(k); };
 const tint = (c, l) => l === 0 ? mix(c, '#0E2420', 0.24) : l === 2 ? mix(c, '#FFFFFF', 0.2) : c;
-const FILL = Object.fromEntries(['steel', 'wood', 'rubber'].map(m => [m, [0, 1, 2].map(l => { const base = m === 'rubber' ? C.rubberPlate : C[m], c = tint(base, l); return [c, l === 1 ? mix(c, C.ink, 0.55) : mix(base, C.ink, l ? 0.45 : 0.68)]; })]));
+const FILL = Object.fromEntries(['steel', 'wood', 'rubber', 'alu'].map(m => [m, [0, 1, 2].map(l => { const base = m === 'rubber' ? C.rubberPlate : C[m], c = tint(base, l); return [c, l === 1 ? mix(c, C.ink, 0.55) : mix(base, C.ink, l ? 0.45 : 0.68)]; })]));
 
 export class View {
   constructor(canvas) { this.el = canvas; this.g = canvas.getContext('2d'); this.x = 0; this.y = 0; this.z = 100; this.w = this.h = 1; }
@@ -117,6 +117,8 @@ function girder(g, pts, px) { // steel that belongs to the level: a magnet holds
   const p = ccw(pts); outline(g, p); g.fillStyle = C.steel; g.fill(); g.save(); g.clip(); outline(g, p); g.lineWidth = 0.1; g.strokeStyle = mx(C.steel, '#FFFFFF', 0.3); g.stroke(); g.restore(); outline(g, p); g.lineWidth = Math.max(0.03, 2 * px); g.lineJoin = 'round'; g.strokeStyle = mx(C.steel, C.ink, 0.6); g.stroke();
   p.forEach((a, i) => { const b = p[(i + 1) % p.length], L = dist(a, b), n = Math.min(80, Math.floor(L / 0.4)); if (!n) return; const u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L]; for (let k = 0; k < n; k++) { const d = L * (k + 0.5) / n; rivet(g, a[0] + u[0] * d - u[1] * 0.075, a[1] + u[1] * d + u[0] * 0.075); } });
 }
+// A joint that is about to tear out: a ring that goes from orange to red.
+function strained(g, q, k, px) { if (k < 0.6) return; ring(g, ...q, 0.1 + 0.05 * Math.min(1, k)); g.lineWidth = Math.max(0.03, 2.5 * px); g.strokeStyle = k > 0.85 ? '#D22B12' : '#F08A1C'; g.stroke(); }
 function belt(g, a, b, speed, t) { // chevrons that run the way the belt does
   const L = dist(a, b), n = Math.floor(L / 0.4), u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], dir = Math.sign(speed); g.strokeStyle = C.moveEdge; g.lineWidth = 0.035; g.beginPath();
   for (let i = 0; i < n; i++) { const d = ((i * 0.4 + t * speed) % (n * 0.4) + n * 0.4) % (n * 0.4) + 0.2, x = a[0] + u[0] * d, y = a[1] + u[1] * d; for (const k of [1, -1]) { g.moveTo(x - u[0] * 0.05 * dir + u[1] * 0.05 * (1 + k), y - u[1] * 0.05 * dir - u[0] * 0.05 * (1 + k)); g.lineTo(x + u[0] * 0.05 * dir + u[1] * 0.05, y + u[1] * 0.05 * dir - u[0] * 0.05); } } g.stroke();
@@ -134,11 +136,12 @@ export function draw(view, s) {
     const lines = (step, col) => { g.beginPath(); for (let x = Math.ceil(x0 / step) * step; x < x1; x += step) { g.moveTo(x, y0); g.lineTo(x, y1); } for (let y = Math.ceil(y0 / step) * step; y < y1; y += step) { g.moveTo(x0, y); g.lineTo(x1, y); } g.strokeStyle = col; g.lineWidth = px; g.stroke(); };
     if (z > 34) lines(0.2, C.minor); lines(1, C.major);
   }
-  const L = s.level;
+  const L = s.level; s.back?.(g);
   for (const [x, y, a, b] of L.goals) { g.fillStyle = s.held ? 'rgba(228,81,47,.3)' : 'rgba(228,81,47,.13)'; g.beginPath(); g.roundRect(x, y, a, b, 0.05); g.fill(); g.setLineDash([0.1, 0.07]); g.lineWidth = Math.max(0.026, 1.6 * px); g.strokeStyle = C.cargo; g.stroke(); g.setLineDash([]); if (!s.small) label(g, x + a / 2, y + b + 10 * px, zoneText(L, s.sim, x, y), 13 * px, '#A83B1E'); }
-  if (s.grid && L.zone) for (const [x, y, a, b] of [L.zone, ...(L.zone2 ? [L.zone2] : [])]) { g.fillStyle = 'rgba(42,109,181,.08)'; g.beginPath(); g.roundRect(x, y, a, b, 0.05); g.fill(); g.setLineDash([0.02, 0.055]); g.lineCap = 'round'; g.lineWidth = Math.max(0.022, 1.8 * px); g.strokeStyle = C.zone; g.stroke(); g.setLineDash([]); g.lineCap = 'butt'; label(g, x + 8 * px, y + b - 13 * px, 'Build zone', 13 * px, '#1F4F86', 600, 'left'); }
+  if (s.grid && L.zone) for (const [x, y, a, b] of [L.zone, ...(L.zone2 ? [L.zone2] : [])]) { g.fillStyle = 'rgba(42,109,181,.08)'; g.beginPath(); g.roundRect(x, y, a, b, 0.05); g.fill(); g.setLineDash([0.02, 0.055]); g.lineCap = 'round'; g.lineWidth = Math.max(0.022, 1.8 * px); g.strokeStyle = C.zone; g.stroke(); g.setLineDash([]); g.lineCap = 'butt'; label(g, x + 8 * px, y + b - 13 * px, L.zoneName || 'Build zone', 13 * px, '#1F4F86', 600, 'left'); }
   if (L.wind) drawWind(g, view, L.wind, s.sim?.t || 0, s.sim?.windy); // before the ground, which hides what is under it
   for (const q of L.solids) { const p = q.pts; if (q.metal) { girder(g, p, px); continue; } outline(g, p); g.fillStyle = C.ground; g.fill(); g.fillStyle = hatch; g.fill(); if (q.line) { g.beginPath(); p.slice(...q.line).forEach((a, i) => i ? g.lineTo(...a) : g.moveTo(...a)); } g.lineWidth = Math.max(0.04, 2 * px); g.strokeStyle = C.edge; g.lineJoin = 'round'; g.stroke(); if (q.friction < 0.2 && !q.belt) { g.strokeStyle = C.ice; g.lineWidth = Math.max(0.07, 3.5 * px); g.stroke(); } q.edges?.forEach((e, i) => { const a = p[i], b = p[(i + 1) % p.length]; if (e.friction < 0.2) { g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.strokeStyle = C.ice; g.lineWidth = Math.max(0.07, 3.5 * px); g.stroke(); } if (e.belt && dist(a, b) > 0.5) belt(g, a, b, e.belt, s.sim?.t || 0); }); if (q.belt) p.forEach((a, i) => { const b = p[(i + 1) % p.length]; if (Math.abs(a[1] - b[1]) < 0.02 && Math.abs(a[0] - b[0]) > 0.5 && a[1] > Math.max(...p.map(e => e[1])) - 0.02) belt(g, a[0] < b[0] ? a : b, a[0] < b[0] ? b : a, q.belt, s.sim?.t || 0); }); }
+  s.under?.(g, px);
   const T = s.sim?.t || 0; (L.movers || []).forEach((m, i) => mover(g, m, s.sim ? s.sim.mover(i) : { x: (m.at || [0, 0])[0], y: (m.at || [0, 0])[1], a: 0 }, px, !s.sim));
   (L.buttons || []).forEach((b, i) => { const [x, y, w, h] = b.at, on = s.sim?.buttons[i], [bx, by, bw, bh] = b.side ? (b.side > 0 ? [x + w - (on ? 0.04 : 0.1), y, on ? 0.04 : 0.1, h] : [x, y, on ? 0.04 : 0.1, h]) : b.top ? [x, y + h - (on ? 0.04 : 0.1), w, on ? 0.04 : 0.1] : [x, y, w, on ? 0.04 : 0.1]; g.beginPath(); g.roundRect(bx, by, bw, bh, 0.02); g.fillStyle = on ? C.arrow : C.move; g.fill(); g.lineWidth = Math.max(0.02, 1.4 * px); g.strokeStyle = C.moveEdge; g.stroke(); });
   (L.props || []).forEach((p, i) => { if (!s.sim ? !p.t : s.sim.out(i)) prop(g, p, s.sim ? s.sim.prop(i) : { x: p.x, y: p.y, a: p.a || 0 }); });
@@ -151,15 +154,16 @@ export function draw(view, s) {
   for (let l = 0; l < 3; l++) {
     g.globalAlpha = s.flash != null && s.flash !== l ? 0.25 : 1;
     for (const p of d.parts) if (p.l === l && p.k === 'p') isMagnet(p) ? magnet(g, p, pose.get(p.id), { bad: s.bad?.has(p.id), on: s.sim ? s.sim.magnets.find(m => m.p.id === p.id).on : null, t: s.calm ? 0.3 : T }) : plate(g, p, pose.get(p.id), { bad: s.bad?.has(p.id) });
-    for (const c of d.cyls) if (c.l === l) cylinder(g, end(c.a), end(c.b), c.len, { tag: c.mode === 'live' ? LEVERS[c.lever] : null, sel: s.sel?.t === 'cyl' && s.sel.id === c.id });
+    for (const c of d.cyls) if (c.l === l && !s.sim?.gone.has(c.id)) cylinder(g, end(c.a), end(c.b), c.len, { tag: c.mode === 'live' ? LEVERS[c.lever] : null, sel: s.sel?.t === 'cyl' && s.sel.id === c.id });
     for (const p of d.parts) if (p.l === l && p.k === 'w') wheel(g, p, pose.get(p.id), { bad: s.bad?.has(p.id) });
   }
-  g.globalAlpha = 1;
+  g.globalAlpha = 1; if (L.breaks && s.sim) for (const c of d.cyls) if (!s.sim.gone.has(c.id)) for (const e of [c.a, c.b]) if (e.p) strained(g, end(e), s.sim.strain(c.id), px);
   if (s.sel?.t === 'part') { const p = d.parts.find(q => q.id === s.sel.id); if (p) { at(g, pose.get(p.id), () => { if (p.k === 'w') ring(g, 0, 0, p.r); else outline(g, p.pts, 0.05); g.lineWidth = 3 * px; g.strokeStyle = C.zone; g.stroke(); }); } }
   for (const j of d.joints) {
-    const q = end(j.at[0]);
+    if (s.sim?.gone.has(j.id)) continue; const q = end(j.at[0]);
     if (j.k === 'motor') { const wl = j.at.map(e => d.parts.find(p => p.id === e.p)).find(p => p?.k === 'w'), r = wl ? Math.max(0.06, Math.min(0.12, wl.r * 0.38)) : 0.09; const b = j.at[1].p ? pose.get(j.at[1].p).a - (s.sim ? d.parts.find(p => p.id === j.at[1].p).a : pose.get(j.at[1].p).a) : 0; motor(g, q, r, j.dir, j.dir > 0 ? -b : b); if (j.mode === 'live' && !s.sim) tag(g, q[0] + r + 0.05, q[1] + r + 0.05, LEVERS[j.lever]); }
     else if (j.k === 'weld') weld(g, q); else pin(g, q);
+    if (L.breaks && s.sim && j.k !== 'weld') strained(g, q, s.sim.strain(j.id), px);
     if (s.sel?.t === 'joint' && s.sel.id === j.id) { ring(g, ...q, 0.13); g.lineWidth = 3 * px; g.strokeStyle = C.zone; g.stroke(); }
   }
   if (!s.sim && !s.small) for (const p of d.parts) if (isMagnet(p) && p.mode === 'live') { const q = toWorld(pose.get(p.id), [0, magnetSize(p) * 0.25]); tag(g, ...q, LEVERS[p.lever]); }

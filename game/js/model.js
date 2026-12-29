@@ -7,7 +7,11 @@ export const MATS = {
   wood: { name: 'Wood', density: 10, friction: 0.65 },
   rubber: { name: 'Rubber', density: 16, friction: 1.7 },
   magnet: { name: 'Magnet', density: 60, friction: 0.6, own: true }, // own: not a material to pick for a plate
+  alu: { name: 'Aluminum', density: 11, friction: 0.7, road: true }, // road: only sold on the Long Haul
 };
+// The Long Haul: what a pin, a motor or a cylinder end stands before it tears out of a plate of this material, in newtons. Welds always hold.
+export const HOLDS = { wood: 300, rubber: 300, steel: 900, alu: 800, magnet: 900 };
+export const holds = (d, ends) => Math.min(HOLDS.steel, ...ends.map(e => partOf(d, e.p)).filter(p => p?.k === 'p').map(p => HOLDS[p.m]));
 export const LEVERS = ['A', 'B', 'C', 'D'];
 export const LIMITS = { corners: 24, parts: 60, wheel: [0.08, 0.9], len: [0.25, 4], magnet: [0.2, 0.8] };
 // A cylinder has one size: its closed length. Like a real one, most of the barrel is stroke, so fully out it is 1.9 times as long.
@@ -117,8 +121,8 @@ export function ruleText(level) {
 }
 // Which kinds of part can be used at all, and the settings a fresh one starts with.
 export const allows = (level, kind) => !level.rules?.no?.includes(kind) && (!level.kit || !!level.kit.any || !!level.kit[kind]);
-export const freshMotor = level => ({ ...DEFAULT_MOTOR, ...(level.rules?.auto ? { mode: 'auto' } : {}), ...(level.rules?.speed ? { speed: level.rules.speed } : {}) });
-export const freshCyl = level => ({ ...(level.rules?.auto ? { mode: 'auto' } : {}), ...(level.rules?.force ? { force: Math.min(DEFAULT_CYL.force, level.rules.force) } : {}) });
+export const freshMotor = level => ({ ...DEFAULT_MOTOR, ...(level.road ? { torque: 9.54930 } : {}), ...(level.rules?.auto ? { mode: 'auto' } : {}), ...(level.rules?.speed ? { speed: level.rules.speed } : {}) });
+export const freshCyl = level => ({ ...(level.road ? { force: 2000 } : {}), ...(level.rules?.auto ? { mode: 'auto' } : {}), ...(level.rules?.force ? { force: Math.min(DEFAULT_CYL.force, level.rules.force) } : {}) });
 export const freshMagnet = level => ({ ...DEFAULT_MAGNET, ...(level.rules?.auto ? { mode: 'auto' } : {}) });
 // What a motor, cylinder or magnet can pass on to another of its kind. Whatever depends on where it sits (length, side, layer) stays its own. A magnet's power is its size.
 const SETTINGS = { motor: ['mode', 'lever', 'speed', 'torque', 'stop', 'dir'], cyl: ['mode', 'lever', 'out', 'in', 'force', 'dir'], magnet: ['mode', 'lever', 'dir', 'on'] };
@@ -145,7 +149,7 @@ export function overlaps(d) {
   return out;
 }
 // Parts that start inside the ground, the cargo or anything else the level contains.
-const solidOf = new WeakMap(), levelShapes = L => { if (!solidOf.has(L)) { const put = (o, list) => list.flatMap(q => q.behind ? [] : q.r ? [{ r: q.r, c: [o.x, o.y] }] : convexPieces(q.pts).map(c => ({ P: c.map(z => toWorld(o, z)) }))), z = { x: 0, y: 0, a: 0 }; solidOf.set(L, [...(L.solids || []).flatMap(q => put(z, [q])), ...(L.movers || []).flatMap(m => put({ x: m.at?.[0] || 0, y: m.at?.[1] || 0, a: 0 }, [m])), ...L.cargo.flatMap(c => put({ a: 0, ...c }, cargoShapes(c))), ...(L.props || []).filter(q => !q.t && !q.rope).flatMap(q => put({ a: 0, ...q }, propShapes(q)))]); } return solidOf.get(L); };
+const solidOf = new WeakMap(), levelShapes = L => { if (!solidOf.has(L)) { const put = (o, list) => list.flatMap(q => q.behind ? [] : q.r ? [{ r: q.r, c: [o.x, o.y] }] : convexPieces(q.pts).map(c => ({ P: c.map(z => toWorld(o, z)) }))), z = { x: 0, y: 0, a: 0 }; solidOf.set(L, [...(L.check || L.solids || []).flatMap(q => put(z, [q])), ...(L.movers || []).flatMap(m => put({ x: m.at?.[0] || 0, y: m.at?.[1] || 0, a: 0 }, [m])), ...L.cargo.flatMap(c => put({ a: 0, ...c }, cargoShapes(c))), ...(L.props || []).filter(q => !q.t && !q.rope).flatMap(q => put({ a: 0, ...q }, propShapes(q)))]); } return solidOf.get(L); };
 export const intoLevel = (d, L) => d.parts.filter(p => { const box = extent(p), lo = [0, 1].map(k => Math.min(...box.map(q => q[k]))), hi = [0, 1].map(k => Math.max(...box.map(q => q[k]))), mine = p.k === 'w' ? null : convexPieces(p.pts).map(c => c.map(q => toWorld(p, q)));
   return levelShapes(L).some(s => { if (s.r ? s.c[0] + s.r < lo[0] || s.c[0] - s.r > hi[0] || s.c[1] + s.r < lo[1] || s.c[1] - s.r > hi[1] : [0, 1].some(k => s.P.every(q => q[k] < lo[k]) || s.P.every(q => q[k] > hi[k]))) return false; const deep = s.r ? (mine ? Math.max(...mine.map(P => circ(s.c, s.r, P))) : s.r + p.r - dist(s.c, [p.x, p.y])) : mine ? Math.max(...mine.map(P => sat(P, s.P))) : circ([p.x, p.y], p.r, s.P); return deep > 0.03; }); }).map(p => p.id);
 export const zonesOf = l => l.zone ? [l.zone, ...(l.zone2 ? [l.zone2] : [])] : null;
