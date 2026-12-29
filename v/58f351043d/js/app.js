@@ -63,7 +63,7 @@ function look(all, smooth) {
   let box = level.view; if (!all && level.zone && mode !== 'make') { const zs = M.zonesOf(level), x = Math.min(...zs.map(z => z[0])), y = Math.min(...zs.map(z => z[1])), w = Math.max(...zs.map(z => z[0] + z[2])) - x, h = Math.max(...zs.map(z => z[1] + z[3])) - y, xs = [x, x + w], ys = [y, y + h]; for (const p of ed.d.parts) for (const q of M.extent(p)) { xs.push(q[0]); ys.push(q[1]); } box = [Math.max(Math.min(...xs), x - 4) - 0.35, Math.max(Math.min(...ys), y - 4) - 0.35, Math.min(Math.max(...xs), x + w + 4) + 0.35, Math.min(Math.max(...ys), y + h + 4) + 0.35]; }
   if (mode !== 'make' && (all || !level.zone)) { const tops = topsOf(level); box = [box[0], box[1] + (play ? 0.5 : 0.2), box[2], level.zone ? Math.min(box[3], Math.max(...tops) + 0.6) : box[3]]; } // no room wasted on empty sky
   // keep the level clear of the buttons, wherever this phone's cutout and gesture bar push them
-  const R = s => $(s).getBoundingClientRect(), t = R('#bar').bottom + 8, foot = play ? $('.lever') && R('.lever').top - 26 : level.zone && R('#foot').top;
+  const R = s => $(s).getBoundingClientRect(), t = R('#bar').bottom + 8, foot = play ? $('.lever') && R('.lever').top - 10 : R('#foot').top;
   view.fit(box, play ? { l: R('#bar').left, r: view.w - R('#bar').right, t, b: foot ? view.h - foot : 24 } : { l: R('#rail').right + 10, r: small || all ? 10 : view.w - R('#bar').right + 222, t, b: foot ? view.h - foot : 10 }); const to = [view.x, view.y, view.z];
   if (smooth && !calm.matches) { [view.x, view.y, view.z] = was; glide = { from: was, to, t: performance.now() }; } else glide = null; poke();
 }
@@ -185,7 +185,16 @@ cv.addEventListener('pointermove', e => {
 });
 const lift = (e, ok) => { if (!fingers.delete(e.pointerId)) return; if (pinch) { if (!fingers.size) pinch = null; return; } if (pan) { pan = null; return; } const h = hand(); if (ok) { const before = h.sel; h.up(view.toWorld(...at(e))); if (mode === 'make') { level = mk.level(); rail(); } bar(); panel(); if (h.sel && h.sel !== before) reveal(); } else h.cancel(); poke(); };
 cv.addEventListener('pointerup', e => lift(e, true)); cv.addEventListener('pointercancel', e => lift(e, false)); cv.addEventListener('contextmenu', e => e.preventDefault());
-cv.addEventListener('wheel', e => { e.preventDefault(); glide = null; moved = true; view.zoomAt(...at(e), Math.exp(-Math.max(-60, Math.min(60, e.deltaY)) * (e.ctrlKey ? 0.012 : 0.004))); poke(); }, { passive: false });
+// Trackpad: two fingers pan, a pinch zooms (browsers report it as scrolling with Ctrl held; Safari has events of its own). A mouse wheel with notches zooms, where it can be told apart: a Mac does not say, there it pans and Ctrl or Cmd zooms.
+let wheelT = 0, notched = false; const zoomBy = (e, k) => { glide = null; moved = true; view.zoomAt(...at(e), k); poke(); };
+app.addEventListener('wheel', e => {
+  const lines = e.deltaMode === 1, zoom = e.ctrlKey || e.metaKey; if (e.target.closest('#panel') && !zoom) return; e.preventDefault(); // or a swipe to the side would leave the page
+  if (e.timeStamp - wheelT > 250) notched = !e.deltaX && (lines || (Math.abs(e.deltaY) >= 50 && e.wheelDeltaY % 120 === 0 && Math.abs(e.wheelDeltaY) !== 3 * Math.abs(e.deltaY))); wheelT = e.timeStamp; const u = lines ? 30 : 1, dx = e.deltaX * u, dy = e.deltaY * u;
+  if (zoom || (notched && !dx)) { zoomBy(e, Math.exp(-Math.max(-60, Math.min(60, dy)) * (e.ctrlKey && !notched ? 0.012 : 0.004))); return; }
+  const [x0, y0, x1, y1] = level.view, m = mode === 'make' || !level.zone ? 30 : 4, keep = (now, by, lo, hi) => Math.max(Math.min(lo - m, now), Math.min(Math.max(hi + m, now), now + by)); // its momentum must not carry the level out of sight
+  glide = null; moved = true; view.x = keep(view.x, dx / view.z, x0, x1); view.y = keep(view.y, -dy / view.z, y0, y1); poke();
+}, { passive: false });
+let grown = 1; for (const k of ['gesturestart', 'gesturechange', 'gestureend']) app.addEventListener(k, e => { e.preventDefault(); if (k === 'gesturestart') grown = 1; else if (k === 'gesturechange' && !fingers.size) { zoomBy(e, e.scale / grown); grown = e.scale; } }, { passive: false });
 const held = new Set(), KEYS = { KeyQ: [0, 1], KeyA: [0, -1], KeyW: [1, 1], KeyS: [1, -1], KeyE: [2, 1], KeyD: [2, -1], KeyR: [3, 1], KeyF: [3, -1] };
 const leverOf = c => { if (KEYS[c]) return KEYS[c]; const u = used(), h = u.find(l => horiz(l)) ?? u[0], v = u.find(l => l !== h) ?? h; return { ArrowRight: [h, 1], ArrowLeft: [h, -1], ArrowUp: [v, 1], ArrowDown: [v, -1] }[c]; };
 addEventListener('keydown', e => {
