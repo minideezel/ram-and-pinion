@@ -49,8 +49,8 @@ The scripts in `test/browser/` drive the real app and take an address, for examp
 
 Edit it in `game/js/levels/`, and its machine in `solve/`. Then `node solve/run.mjs <id> --save` records the machine again, `node solve/pars.mjs` updates the star targets, and `node test/run.mjs <id>` checks all three versions of the level.
 
-## Credits
+## License and credits
+
+The game is under the [MIT license](LICENSE). The parts made by others keep their own:
 
 Physics: [Box2D](https://box2d.org) through [box2d3-wasm](https://github.com/Birch-san/box2d3-wasm) (MIT, see `game/vendor`). Typeface: Barlow (SIL Open Font License, see `game/fonts`).
-
-No licence has been chosen for the game itself yet, so for now it is public to read and play, not to reuse.
