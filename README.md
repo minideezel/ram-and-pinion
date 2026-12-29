@@ -10,7 +10,7 @@ It runs in the browser, works offline after the first visit and can be installed
 - **Hard and Extreme** for every level. Beat Normal to open Hard, beat Hard to open Extreme. The delivery box shrinks until it is barely larger than the cargo, the clock gets tighter, and some cargo has to stay upright or breaks when dropped.
 - **Several builds per level.** Tap the level name to add, copy, rename or swap them.
 - **Workshop.** No goal and no build zone, build anywhere.
-- **Level creator** under *Community*. Draw the ground, add cargo, lifts, gates, belts and a delivery zone, test it, and send the link. The whole level travels inside the link, so there is no account and no server. Machines are shared the same way.
+- **Level creator** under *Community*. Draw the ground, add cargo, lifts, gates, belts and a delivery zone, or start from a copy of any of the 100 levels. Test it, and send the link. The whole level travels inside the link, so there is no account and no server. Machines are shared the same way.
 
 Inspired by Fantastic Contraption and Machinery.
 
@@ -41,6 +41,8 @@ There is nothing to build. Serve the `game` folder with any web server:
     node test/core.mjs        # geometry and posing
     node test/push.mjs        # cylinder strength
     node test/custom.mjs      # player-made levels, including damaged and hostile ones
+    node test/copies.mjs      # all 300 level versions as a starting point for own ones, beaten by the same machines
+    node test/edits.mjs       # thousands of random edits in the level creator
     node test/run.mjs         # replays all 300 recorded machines twice; each must win, repeat exactly and obey the rules
 
 The scripts in `test/browser/` drive the real app and take an address, for example `node test/browser/play.mjs http://localhost:8000/`. They need `npm i puppeteer`; `offline.mjs` and `install.mjs` also need an https address.

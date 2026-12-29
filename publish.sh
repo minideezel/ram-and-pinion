@@ -2,7 +2,7 @@
 # Tests, packs and puts the game online on the gh-pages branch. The version before stays there, for anyone who still has the old page open.
 set -e
 cd "${0:A:h}"
-for t in core push custom run; do node test/$t.mjs > /tmp/rp-$t.log || { grep -v '^ok' /tmp/rp-$t.log; exit 1; }; done
+for t in core push custom copies edits run; do node test/$t.mjs > /tmp/rp-$t.log || { grep -v '^ok' /tmp/rp-$t.log; exit 1; }; done
 node pack.mjs
 [[ -f private/private-words.py ]] && { python3 -I private/private-words.py dist; python3 -I private/private-words.py .; }
 out=$(mktemp -d)/pages
