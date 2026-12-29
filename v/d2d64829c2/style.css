@@ -63,6 +63,7 @@ svg.i{width:26px;height:26px;display:block;overflow:visible}
 .lever{position:relative;width:clamp(118px,19vw,176px);height:62px;display:flex;justify-content:space-between;align-items:center;padding:0 11px;background:rgba(251,253,248,.88);border:2px solid var(--ink);border-radius:32px;touch-action:none;pointer-events:auto;cursor:grab;user-select:none;-webkit-user-select:none}
 #game.watch .lever{cursor:default;border-style:dashed;pointer-events:none}
 .lever i{position:absolute;left:50%;top:50%;width:50px;height:50px;margin:-25px;border-radius:50%;background:var(--sun);border:2px solid var(--ink);display:grid;place-items:center;font:700 22px/1 "Barlow Condensed",sans-serif}
+.lever.sw{cursor:pointer}.lever.sw i{background:#DDE5DC;transition:transform .12s}.lever.sw.lit i{background:#C6EE4B}
 .lever s{text-decoration:none;color:var(--soft);font-size:13px;font-weight:600}.lever::before{content:"";position:absolute;inset:-12px -5px}.lever small{position:absolute;left:0;right:0;bottom:-21px;text-align:center;color:var(--ink);font-size:12.5px;line-height:18px;white-space:nowrap}.lever kbd{display:none;font:inherit;color:var(--soft);margin-right:8px}.lever small b{font-weight:600;font-variant-numeric:tabular-nums}.lever small b.max{color:var(--hot)}@media (hover:hover){.lever kbd{display:inline}}
 #turn{display:none;position:absolute;inset:0;background:var(--bg);place-items:center;text-align:center;padding:24px}#turn b{font:700 28px/1.1 "Barlow Condensed",sans-serif}#turn button{display:block;margin:10px auto 0}
 @media (orientation:portrait) and (max-width:620px){#turn{display:grid}}
@@ -78,5 +79,6 @@ dialog input{width:100%;font:500 14px Barlow,sans-serif;padding:10px;border:1.5p
 #load{position:fixed;inset:0;display:grid;place-items:center}
 @media (max-width:720px){.lever{padding:0 8px}.lever s{font-size:11.5px}#bar{gap:6px}#bar .ic{width:38px}.go{padding:0 12px 0 9px}.seg button{padding:0 7px}}
 @media (max-height:350px){.lever{height:54px}.lever i{width:44px;height:44px;margin:-22px}}
+@media (max-height:345px){#rail svg.i{width:17px!important;height:17px!important}#rail button{font-size:10px!important;gap:0!important}}
 @media (max-height:420px){#rail{width:60px}#rail button{font-size:10.5px;gap:1px}#rail svg.i{width:21px;height:21px}#panel{font-size:12.5px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
