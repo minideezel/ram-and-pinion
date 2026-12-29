@@ -34,17 +34,22 @@ export class Editor {
     const s = this.selected(), out = []; if (!s) return out;
     if (this.sel.t === 'part' && s.k === 'p' && this.tool === 'plate') { const w = M.worldPts(s); w.forEach((q, i) => out.push({ k: 'corner', i, q })); if (w.length < Math.min(M.LIMITS.corners, this.level.kit?.corners ?? 99)) w.forEach((a, i) => { const b = w[(i + 1) % w.length]; if (M.dist(a, b) > this.px(44)) out.push({ k: 'mid', i, q: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] }); }); }
     if (this.sel.t === 'part' && s.k === 'w' && this.tool === 'wheel') out.push({ k: 'radius', q: [s.x + s.r * Math.SQRT1_2, s.y + s.r * Math.SQRT1_2] });
-    if (this.sel.t === 'part' && this.tool === 'pose' && s.k === 'p' && !s.hold && !this.linked(s.id)) { const top = Math.max(...M.worldPts(s).map(q => q[1])); out.push({ k: 'turn', q: [s.x, top + this.px(34)] }); }
+    const t = this.turner(); if (t) out.push({ k: 'turn', side: t.side, q: t.q });
     if (this.sel.t === 'cyl' && this.tool === 'pose') out.push({ k: 'end', e: 'a', q: M.endPos(this.d, s.a) }, { k: 'end', e: 'b', q: M.endPos(this.d, s.b) });
     if (this.sel.t === 'joint' && ['pose', 'pin', 'weld', 'motor'].includes(this.tool)) out.push({ k: 'joint', q: M.jointPos(this.d, s) });
     return out;
+  }
+  turner() { // the handle that turns a loose plate: on a short stem, fixed to the plate, so it goes round with it
+    const s = this.selected(); if (this.sel?.t !== 'part' || this.tool !== 'pose' || s.k !== 'p' || s.hold || this.linked(s.id)) return null; const n = s.pts.length, at = (y, side) => { const r = M.rot(s.a, 0, y * side); return [s.x + r[0], s.y + r[1]]; };
+    const on = side => { let y = 0; s.pts.forEach((a, i) => { const b = s.pts[(i + 1) % n]; if ((a[0] <= 0) !== (b[0] <= 0)) y = Math.max(y, side * (a[1] - a[0] * (b[1] - a[1]) / (b[0] - a[0]))); }); return { side, base: at(y, side), q: at(y + this.px(34), side) }; };
+    if (this.act?.k === 'turn') return on(this.act.side); const free = q => { const [x, y] = this.view.toScreen(q); return x > 84 && x < this.view.w - 232 && y > 62 && y < this.view.h - 40; }, up = on(1), down = on(-1); return free(up.q) || !free(down.q) ? up : down; // on the other side if a button would cover it
   }
   linked(id) { return this.d.joints.some(j => j.at.some(e => e.p === id)) || this.d.cyls.some(c => c.a.p === id || c.b.p === id); }
 
   // ---------- gestures (q = world point) ----------
   down(q) {
     const near = this.handles().map(h => [h, M.dist(h.q, q)]).filter(a => a[1] < this.px(22)).sort((a, b) => a[1] - b[1] || 0)[0]?.[0];
-    if (near) { this.act = { ...near, from: q }; if (near.k === 'mid') { const p = this.selected(); p.pts.splice(near.i + 1, 0, M.toLocal(p, near.q)); this.act = { k: 'corner', i: near.i + 1, from: q, moved: true, flat: true }; } return; }
+    if (near) { this.act = { ...near, from: q }; if (near.k === 'turn') { const s = this.selected(); this.act.off = s.a - Math.atan2(s.x - q[0], q[1] - s.y); } if (near.k === 'mid') { const p = this.selected(); p.pts.splice(near.i + 1, 0, M.toLocal(p, near.q)); this.act = { k: 'corner', i: near.i + 1, from: q, moved: true, flat: true }; } return; }
     const t = this.tool; this.act = { k: 'tap', from: q, tool: t };
     if (t === 'pose') { const p = this.partAt(q); if (p) this.act = { k: 'drag', id: p.id, local: M.toLocal(p, q), from: q }; else this.act = { k: 'pan', from: q }; }
     if (t === 'plate') this.act = { k: 'rect', from: q, a: snapQ(q), b: snapQ(q) };
@@ -59,7 +64,7 @@ export class Editor {
     if (a.k === 'drag') { const r = P.drag(this.d, a.id, a.local, q); if ((r === 'bolted' || r === 'held') && !a.told) { a.told = true; this.on.toast(r === 'held' ? 'That part is held still. Turn it off in its settings to move it.' : 'That part is welded to the level.'); } this.check(); }
     if (a.k === 'corner') { s.pts[a.i] = M.toLocal(s, snapQ(q)); a.tangled = M.tangled(s.pts) || Math.abs(M.area2(s.pts)) < 0.008; a.flat = s.pts.length > 3 && this.offLine(s, a.i) < this.px(8); }
     if (a.k === 'radius') { s.r = Math.min(M.LIMITS.wheel[1], Math.max(M.LIMITS.wheel[0], snap(M.dist([s.x, s.y], q)))); this.r = s.r; }
-    if (a.k === 'turn') { const ang = Math.atan2(q[0] - s.x, q[1] - s.y), step = Math.PI / 36; s.a = -Math.round(ang / step) * step; }
+    if (a.k === 'turn') { const step = Math.PI / 36, to = Math.round((Math.atan2(s.x - q[0], q[1] - s.y) + a.off) / step) * step; s.a = Math.atan2(Math.sin(to), Math.cos(to)); }
     if (a.k === 'joint' || a.k === 'end') this.reanchor(a, s, q);
     if (a.k === 'rect') a.b = snapQ(q);
     if (a.k === 'wheel') a.r = Math.min(M.LIMITS.wheel[1], Math.max(M.LIMITS.wheel[0], snap(M.dist(a.c, q))));
@@ -128,8 +133,8 @@ export class Editor {
     if (a?.k === 'wheel') { g.beginPath(); g.arc(a.c[0], a.c[1], a.r, 0, 7); g.fillStyle = 'rgba(42,109,181,.2)'; g.fill(); g.lineWidth = 2.4 * px; g.strokeStyle = C.zone; g.stroke(); label(g, a.c[0], a.c[1] + a.r + 14 * px, `${a.r.toFixed(2)} m`, 13 * px, C.ink); }
     if (a?.k === 'cyl' && a.moved) { const e = this.grip(a.b, a.s.id)?.q || a.b, D = M.dist(a.s.q, e); this.stroke(g, px, a.s.q, e, Math.min(D, M.maxLen(this.level)) * (1 + M.STROKE)); cylinder(g, a.s.q, e, Math.max(0.15, Math.min(D, M.maxLen(this.level))), { ghost: true }); label(g, a.b[0], a.b[1] + 24 * px, `${D.toFixed(2)} m`, 13 * px, C.ink); }
     if (this.sel?.t === 'cyl' && this.selected()) { const c = this.selected(); this.stroke(g, px, M.endPos(this.d, c.a), M.endPos(this.d, c.b), M.reach(c)); }
+    const t = this.turner(); if (t) { g.beginPath(); g.moveTo(...t.base); g.lineTo(...t.q); g.lineWidth = 2 * px; g.strokeStyle = C.zone; g.stroke(); }
     for (const h of this.handles()) if (h.k !== 'joint') h.k === 'mid' ? diamond(g, px, h.q) : dot(g, px, h.q, a?.i === h.i && a?.k === 'corner' ? 11 : 8);
     if (a?.k === 'corner') { const p = this.selected(), q = M.toWorld(p, p.pts[a.i]); label(g, q[0], q[1] + 24 * px, a.tangled ? 'edges cross' : a.flat ? 'let go to remove' : `${q[0].toFixed(2)}, ${q[1].toFixed(2)}`, 13 * px, a.tangled ? '#A83B1E' : C.ink); }
-    const s = this.selected(); if (this.sel?.t === 'part' && this.tool === 'pose' && s.k === 'p' && !s.hold && !this.linked(s.id)) { const top = Math.max(...M.worldPts(s).map(q => q[1])); g.beginPath(); g.moveTo(s.x, top); g.lineTo(s.x, top + 26 * px); g.lineWidth = 2 * px; g.strokeStyle = C.zone; g.stroke(); }
   }
 }
