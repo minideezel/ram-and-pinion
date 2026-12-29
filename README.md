@@ -12,6 +12,8 @@ It runs in the browser, works offline after the first visit and can be installed
 - **Electromagnets** with an On/Off switch. They hold steel parts of your own machine on the same layer, and anything in a level that is made of steel: cargo, beams, trolleys, doors.
 - **Workshop.** No goal and no build zone, build anywhere.
 - **On a laptop** two fingers on the trackpad move the view and a pinch zooms. With a mouse, the wheel zooms (on a Mac, hold Cmd or Ctrl) and the right button moves the view.
+- **Keyboard:** Space plays and goes back to building, R restarts, 1 to 8 pick a tool, C copies, F flips, the arrows move the selected part and drive the levers. Press ? in the game for the whole list.
+- **Same settings for several motors, cylinders or magnets:** Copy settings on one, Paste settings on the next, or Same for all.
 - **Level creator** under *Community*. Draw the ground, add cargo, lifts, gates, belts and a delivery zone, or start from a copy of any of the 110 levels. Test it, and send the link. The whole level travels inside the link, so there is no account and no server. Machines are shared the same way.
 
 Inspired by Fantastic Contraption and Machinery.

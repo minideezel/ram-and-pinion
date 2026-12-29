@@ -120,6 +120,13 @@ export const allows = (level, kind) => !level.rules?.no?.includes(kind) && (!lev
 export const freshMotor = level => ({ ...DEFAULT_MOTOR, ...(level.rules?.auto ? { mode: 'auto' } : {}), ...(level.rules?.speed ? { speed: level.rules.speed } : {}) });
 export const freshCyl = level => ({ ...(level.rules?.auto ? { mode: 'auto' } : {}), ...(level.rules?.force ? { force: Math.min(DEFAULT_CYL.force, level.rules.force) } : {}) });
 export const freshMagnet = level => ({ ...DEFAULT_MAGNET, ...(level.rules?.auto ? { mode: 'auto' } : {}) });
+// What a motor, cylinder or magnet can pass on to another of its kind. Whatever depends on where it sits (length, side, layer) stays its own. A magnet's power is its size.
+const SETTINGS = { motor: ['mode', 'lever', 'speed', 'torque', 'stop', 'dir'], cyl: ['mode', 'lever', 'out', 'in', 'force', 'dir'], magnet: ['mode', 'lever', 'dir', 'on'] };
+export const settingsOf = (kind, x) => ({ ...Object.fromEntries(SETTINGS[kind].filter(f => x[f] != null).map(f => [f, x[f]])), ...(kind === 'magnet' ? { size: +magnetSize(x).toFixed(3) } : {}) });
+export function giveSettings(level, kind, x, s) { // within the rules of the level it is in
+  const r = level.rules || {}; for (const f of SETTINGS[kind]) if (s[f] == null) delete x[f]; else x[f] = s[f]; if (kind === 'magnet' && Math.abs(magnetSize(x) - s.size) > 0.001) x.pts = magnetPts(s.size);
+  if (r.auto) x.mode = 'auto'; if (kind === 'cyl' && r.force) x.force = Math.min(x.force, r.force); if (kind === 'motor' && r.speed) x.speed = r.speed; return x;
+}
 export const maxLen = level => Math.min(LIMITS.len[1], level.rules?.len ?? 99);
 
 // How deep two convex outlines, or a disc and an outline, reach into each other.

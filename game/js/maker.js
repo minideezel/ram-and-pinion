@@ -66,6 +66,9 @@ export class Maker {
   shift(i, p) { // to a new place, with everything hinged to it
     const o = this.d.items[i], dx = p[0] - o.x, dy = p[1] - o.y, all = this.kin(i); for (const k of all) { this.d.items[k].x += dx; this.d.items[k].y += dy; } for (const l of this.d.links || []) if (all.has(l.b)) { l.x += dx; l.y += dy; if (l.coil) { l.coil[0] += dx; l.coil[1] += dy; } }
   }
+  nudge(dx, dy) { // by the arrow keys
+    const s = this.selected(), t = this.sel?.t; if (!s || t === 'level') return false; if (t === 'item') this.shift(this.sel.i, [s.x + dx, s.y + dy]); else if (t === 'win') { s.y += dy; s.x = s.x.map(v => v + dx); if (s.at) s.at = [s.at[0] + dx, s.at[1] + dy]; } else { s[0] += dx; s[1] += dy; if (t === 'point' && M.tangled(floor(L.xy(this.d.line)).pts)) { s[0] -= dx; s[1] -= dy; this.on.toast('The ground cannot cross itself.'); } } return true;
+  }
   up(q) {
     const a = this.act; this.act = null; if (!a) return; const tapped = !a.moved;
     if (a.k === 'point') { if (M.tangled(floor(L.xy(this.d.line)).pts)) { this.d = JSON.parse(this.last); if (a.fresh) this.sel = null; this.on.toast('The ground cannot cross itself.'); } this.commit(); if (tapped || a.fresh) this.select('point', a.i); return; }
