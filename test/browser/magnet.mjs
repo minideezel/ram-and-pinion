@@ -33,7 +33,7 @@ await click('[data-a=build]'); await wait(300); await pick(); await set('mode', 
 
 // ---- one lever for a motor and a magnet, and two magnets that take turns ----
 await pick(); await set('mode', 'live'); await set('lever', 0); await click('[data-a=play]'); await wait(300); ok('a shared lever is a normal lever', await g(() => document.querySelectorAll('.lever').length === 1 && !document.querySelector('.lever.sw'))); await click('[data-a=build]'); await wait(300); await click('#panel [data-x]').catch(() => {});
-const w = await g(async () => (await (await fetch('solved/w11.json')).json())['109']); await p.goto('about:blank'); await p.goto(`${url}#109.${await (async () => { const { deflateRawSync } = await import('node:zlib'); return deflateRawSync(Buffer.from(JSON.stringify(w.d))).toString('base64url'); })()}`, { waitUntil: 'networkidle0' }); await wait(400); await click('[data-a=play]'); await wait(300);
+const w = await g(async () => (await (await fetch(new URL('solved/w11.json', document.querySelector('script[src]').src.replace(/js\/app\.js.*/, '')))).json())['109']); await p.goto('about:blank'); await p.goto(`${url}#109.${await (async () => { const { deflateRawSync } = await import('node:zlib'); return deflateRawSync(Buffer.from(JSON.stringify(w.d))).toString('base64url'); })()}`, { waitUntil: 'networkidle0' }); await wait(400); await click('[data-a=play]'); await wait(300);
 ok('two magnets on one switch take turns', await g(() => { const m = game.sim.magnets; return m[0].on !== m[1].on; })); const was = await g(() => game.sim.magnets.map(m => m.on)); await p.keyboard.press('Space'); await wait(200); ok('and swap', await g(was => game.sim.magnets.every((m, i) => m.on !== was[i]), was)); await shot('swap');
 
 // ---- in the level creator ----
