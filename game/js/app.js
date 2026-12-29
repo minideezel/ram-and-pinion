@@ -63,7 +63,7 @@ function look(all, smooth) {
   let box = level.view; if (!all && level.zone && mode !== 'make') { const zs = M.zonesOf(level), x = Math.min(...zs.map(z => z[0])), y = Math.min(...zs.map(z => z[1])), w = Math.max(...zs.map(z => z[0] + z[2])) - x, h = Math.max(...zs.map(z => z[1] + z[3])) - y, xs = [x, x + w], ys = [y, y + h]; for (const p of ed.d.parts) for (const q of M.extent(p)) { xs.push(q[0]); ys.push(q[1]); } box = [Math.max(Math.min(...xs), x - 4) - 0.35, Math.max(Math.min(...ys), y - 4) - 0.35, Math.min(Math.max(...xs), x + w + 4) + 0.35, Math.min(Math.max(...ys), y + h + 4) + 0.35]; }
   if (mode !== 'make' && (all || !level.zone)) { const tops = topsOf(level); box = [box[0], box[1] + (play ? 0.5 : 0.2), box[2], level.zone ? Math.min(box[3], Math.max(...tops) + 0.6) : box[3]]; } // no room wasted on empty sky
   // keep the level clear of the buttons, wherever this phone's cutout and gesture bar push them
-  const R = s => $(s).getBoundingClientRect(), t = R('#bar').bottom + 8, foot = play ? $('.lever') && R('.lever').top - 26 : level.zone && R('#foot').top;
+  const R = s => $(s).getBoundingClientRect(), t = R('#bar').bottom + 8, foot = play ? $('.lever') && R('.lever').top - 10 : R('#foot').top;
   view.fit(box, play ? { l: R('#bar').left, r: view.w - R('#bar').right, t, b: foot ? view.h - foot : 24 } : { l: R('#rail').right + 10, r: small || all ? 10 : view.w - R('#bar').right + 222, t, b: foot ? view.h - foot : 10 }); const to = [view.x, view.y, view.z];
   if (smooth && !calm.matches) { [view.x, view.y, view.z] = was; glide = { from: was, to, t: performance.now() }; } else glide = null; poke();
 }
