@@ -43,7 +43,7 @@ There is nothing to build. Serve the `game` folder with any web server:
     node test/custom.mjs      # player-made levels, including damaged and hostile ones
     node test/run.mjs         # replays all 300 recorded machines twice; each must win, repeat exactly and obey the rules
 
-The scripts in `test/browser/` drive the real app and take an address, for example `node test/browser/play.mjs http://localhost:8000/`. They need `npm i puppeteer`.
+The scripts in `test/browser/` drive the real app and take an address, for example `node test/browser/play.mjs http://localhost:8000/`. They need `npm i puppeteer`; `offline.mjs` and `install.mjs` also need an https address.
 
 ## Changing a level
 
