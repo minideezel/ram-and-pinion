@@ -4,10 +4,10 @@
 import { floor, block, crate, ball } from './levels/parts.js';
 import { SETTLED } from './levels/settled.js'; import { PARS } from './levels/pars.js'; import { TIERS } from './levels/tiers.js';
 import { W2 } from './levels/w2.js'; import { W3 } from './levels/w3.js'; import { W4 } from './levels/w4.js'; import { W5 } from './levels/w5.js'; import { W6 } from './levels/w6.js'; import { W7 } from './levels/w7.js'; import { W8 } from './levels/w8.js';
-import { W9 } from './levels/w9.js'; import { W10 } from './levels/w10.js';
+import { W9 } from './levels/w9.js'; import { W10 } from './levels/w10.js'; import { W11 } from './levels/w11.js';
 
 export const LEVELS = {
-  0: { view: [-1, -0.8, 15, 6.6], solids: [floor([[-8, 0], [22, 0]])], cargo: [crate(8, 0, 0.7, 0.6, 25, { knob: true }), crate(9.4, 0, 0.7, 0.6, 25), ball(11, 0.3)], goals: [],
+  0: { view: [-1, -0.8, 15, 6.6], solids: [floor([[-8, 0], [22, 0]])], cargo: [crate(8, 0, 0.7, 0.6, 25, { knob: true }), crate(9.4, 0, 0.7, 0.6, 25), ball(11, 0.3), crate(12.2, 0, 0.7, 0.5, 30, { metal: true })], goals: [],
     tip: 'Free build. No goal, no limits. Try anything.' },
   1: { view: [-0.5, -0.4, 10.4, 6], zone: [0.8, 3, 2.9, 2.4], solids: [floor([[-3, 3], [3.86, 3], [6.8, 1], [9.2, 1], [9.2, 2.2], [13, 2.2]])], cargo: [ball(3.75, 3.3)], goals: [[7.3, 1, 1.9, 1.2]], par: { parts: 1, time: 6 }, tools: ['pose', 'plate'],
     tip: 'Pick Plate and drag out a rectangle above the left side of the ball. Then press Play.' },
@@ -43,7 +43,7 @@ export const LEVELS = {
   44: { view: [-0.8, -0.8, 10.6, 4.4], zone: [0, 0, 2.5, 1.85], solids: [floor([[-6, 0], [16, 0]]), block(5.2, 0, 0.22, 1.2), block(5.9, 0, 1.6, 0.35)], cargo: [crate(4.3, 0, 0.5, 0.4, 5, { knob: true })], goals: [[5.9, 0.35, 1.6, 1]], par: { parts: 11, time: 25 },
     tip: 'Fold the crane with Pose until it fits, then unfold it once you are rolling.' },
 };
-Object.assign(LEVELS, W2, W3, W4, W5, W6, W7, W8, W9, W10);
+Object.assign(LEVELS, W2, W3, W4, W5, W6, W7, W8, W9, W10, W11);
 // Heaps of loose things start where they come to rest (worked out once by solve/settle.mjs).
 for (const [id, list] of Object.entries(SETTLED)) for (const [kind, i, x, y, a] of list) Object.assign(LEVELS[id][kind][i], { x, y, a });
 for (const [id, [time, parts]] of Object.entries(PARS)) if (!LEVELS[id].par) { LEVELS[id].par = parts ? { parts, time } : { time }; LEVELS[id].autoPar = true; }

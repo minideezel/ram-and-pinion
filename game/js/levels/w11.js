@@ -1,0 +1,25 @@
+// World 11, Attraction: the electromagnet
+import { floor, block, crate, ball, rock, box } from './parts.js';
+const steel = { metal: true };
+export const W11 = {
+  101: { view: [-3.2, -0.8, 15.8, 4.8], zone: [2.4, 0, 3.8, 1.9], solids: [floor([[-7, 1.6], [-2.8, 1.6], [-2.8, 0], [11.4, 0], [11.4, 1.6], [17, 1.6]]), block(8.4, 0.95, 40, 40)], cargo: [crate(10.98, 0, 0.8, 0.6, 30, steel)], goals: [[-1.1, 0, 2.8, 1.4]], tools: ['pose', 'plate', 'wheel', 'pin', 'weld', 'motor', 'magnet'],
+    tip: 'The bright face of a magnet pulls steel. Weld one to the front of a cart, switch it on and back out.' },
+  102: { view: [-0.8, -0.8, 12.6, 4.8], zone: [0, 0, 4, 2.6], solids: [floor([[-6, 0], [10.6, 0], [10.6, 1.4], [16, 1.4]]), block(7.2, 0, 0.25, 1.2)], cargo: [crate(5.9, 0, 0.7, 0.5, 25, steel)], goals: [[7.9, 0, 2.7, 1.4]],
+    tip: 'Pin the magnet to the arm at its top, and it hangs level by itself.' },
+  103: { view: [-0.8, -1.4, 13.4, 5], zone: [0, 0, 4.2, 2.4], solids: [floor([[-6, 0], [7.6, 0], [7.6, -0.5], [10.64, -0.5], [10.64, 0], [17, 0]])], props: [0, 1, 3, 5].map(i => box(7.63 + i * 0.5, -0.5, 0.48, 0.48, 12)), cargo: [2, 4].map(i => crate(7.87 + i * 0.5, -0.5, 0.48, 0.48, 14, steel)), goals: [[4.8, 0, 2.4, 1.4]],
+    tip: 'Wood does not stick. A wide magnet can hold two crates at once.' },
+  104: { view: [-0.8, -1.4, 17.6, 5.4], zone: [0, 0, 4.6, 2.1], solids: [floor([[-6, 0], [5, 0], [5, -9], [11.2, -9], [11.2, 0], [16, 0], [16, 1.6], [21, 1.6]])], movers: [{ k: 'cycle', metal: true, period: 16, to: [10.2, 0], pts: [[2.7, 2.25], [4.3, 2.25], [4.3, 2.45], [2.7, 2.45]] }], cargo: [crate(2.2, 0.6, 0.6, 0.5, 14)], goals: [[13.4, 0, 2.6, 1.6]],
+    tip: 'The steel trolley goes back and forth. A magnet that looks up can hang your whole machine from it.' },
+  105: { view: [-0.8, -0.8, 14.4, 5.6], zone: [0.5, 0, 4, 4.2], anchors: [[2.4, 1.9]], solids: [floor([[-6, 0], [9.6, 0], [9.6, 1.9], [12.2, 1.9], [12.2, 3.4], [17, 3.4]]), block(0.05, 0, 0.5, 1.5), block(9.6, 3.4, 40, 40)], cargo: [ball(0.3, 1.7, 0.2, 6, steel)], goals: [[9.9, 1.9, 2.2, 1.4]], kit: { plate: 1, motor: 1, magnet: 1 },
+    tip: 'Grab the ball, swing it over the top and switch off on the way.' },
+  106: { view: [-0.8, -0.8, 15.6, 5.2], zone: [0, 0, 4.4, 3.4], solids: [floor([[-6, 0], [14.6, 0], [14.6, 1.6], [20, 1.6]]), block(7.5, 1.1, 3, 40)], buttons: [{ at: [7.25, 2.6, 0.25, 0.6], latch: true, side: 1 }], movers: [{ k: 'gate', button: 0, secs: 1, to: [0, 1.3], pts: [[7.9, 0], [8.1, 0], [8.1, 1.25], [7.9, 1.25]] }], cargo: [crate(4.95, 0, 0.7, 0.5, 14)], goals: [[12, 0, 2.6, 1.4]], rules: { no: ['cyl'] },
+    tip: 'High for the button, low for the tunnel. A magnet can hold a steel part of your machine until you no longer need it.' },
+  107: { view: [-0.8, -1.4, 13.4, 5.4], zone: [0, 0, 4.7, 4.2], solids: [floor([[-6, 0], [4.8, 0], [4.8, -0.9], [6.1, -0.9], [6.1, 0.8], [6.22, 0.8], [6.22, 0.5], [8.4, 0.5], [8.4, 1.5], [14, 1.5]])], cargo: Array.from({ length: 12 }, (_, i) => ({ k: 'stone', x: 6.42 + (i % 6) * 0.35, y: 1.3 + Math.floor(i / 6) * 0.5, r: 0.13, mass: 4, seed: i + 1, ...steel })), props: Array.from({ length: 6 }, (_, i) => rock(6.45 + (i % 6) * 0.34, 0.72, 0.15, 5, { seed: i + 3 })), need: 6, goals: [[4.8, -0.9, 1.3, 1.5]], settle: ['props', 'cargo'],
+    tip: 'Only the scrap sticks, the stones stay behind. A wide magnet takes several pieces at a time.' },
+  108: { view: [-4.2, -0.8, 15, 4.8], zone: [0, 0, 4.4, 2.4], solids: [floor([[-8, 1.6], [-3.8, 1.6], [-3.8, 0], [8.8, 0], [8.8, 1.6], [14, 1.6]]), block(7.2, 1.2, 40, 40)], props: [{ k: 'poly', x: 7.13, y: 0.64, polys: [[[-0.06, -0.63], [0.06, -0.63], [0.06, 0.63], [-0.06, 0.63]]], mass: 25, look: 'steel' }], links: [{ a: null, b: 0, at: [7.13, 0.64], slide: { dir: 90, lo: 0, hi: 1.5, hold: 420, spring: 0 } }], cargo: [crate(7.7, 0, 0.7, 0.6, 22, steel)], goals: [[-1.2, 0, 2.6, 1.5]],
+    tip: 'The door slides up and stays where you leave it. There is no handle, but it is steel.' },
+  109: { view: [-0.8, -0.8, 15, 4.8], zone: [0.4, 0.8, 4, 2.2], solids: [floor([[-6, 0.8], [4.6, 0.8], [4.6, -9], [10.8, -9], [10.8, 0.8], [13.2, 0.8], [13.2, 3.3], [19, 3.3]]), { ...block(0.2, 3, 12.95, 0.3), ...steel }], buttons: [{ at: [12.95, 2.2, 0.25, 0.7], latch: true, side: 1 }], cargo: [], goals: [], win: [{ k: 'buttons' }], kit: { plate: 1, motor: 2, magnet: 2 },
+    tip: 'Hold on with one hand, swing round, take hold with the other. One switch can turn one magnet on and the other off.' },
+  110: { view: [-0.8, -1.4, 17.4, 5.8], zone: [0.4, 0, 4.2, 3.5], solids: [floor([[-6, 0], [4.7, 0], [4.7, -9], [6.4, -9], [6.4, 0.1], [7.4, 0.1], [7.4, -9], [8.8, -9], [8.8, 0.5], [9.8, 0.5], [9.8, -9], [11.2, -9], [11.2, 0.9], [15.4, 0.9], [15.4, 2.6], [20, 2.6]])], movers: [{ k: 'cycle', metal: true, period: 26, to: [10, 0], pts: [[1.7, 3.5], [3.3, 3.5], [3.3, 3.7], [1.7, 3.7]] }], cargo: [crate(6.9, 0.1, 0.5, 0.4, 12, steel), crate(9.3, 0.5, 0.5, 0.4, 12, steel)], goals: [[11.5, 0.9, 3.8, 1.7]], hold: 1,
+    tip: 'Hang from the trolley with one magnet and fish with the others. A magnet can be on before you press Play.' },
+};

@@ -1,4 +1,4 @@
-// Names and texts of the 100 levels: [name, job, what makes it interesting]. The levels themselves, their kits and star targets are in levels.js.
+// Names and texts of the levels: [name, job, what makes it interesting]. The levels themselves, their kits and star targets are in levels.js.
 export const WORLDS = [
   { name: 'Loading Dock', idea: 'Plates, pins, wheels and motors, one new thing at a time.', levels: [
     ['Nudge', 'Tip the ball off its perch and let it roll home.', 'One plate, dropped in the right spot, is enough.'],
@@ -119,6 +119,18 @@ export const WORLDS = [
     ['Bridge Layer', 'Cross three gaps, one after the other.', 'Lay a bridge and take it along, or be one.'],
     ['Swiss Army', 'Fill the hole with stones, cross it, then lift a pallet onto a ledge.', 'One machine, four tools.'],
     ['The Works', 'Take an egg past loose stones, a gate, a slot, the stairs and a wall.', 'Everything you have learned, in one run.'],
+  ] },
+  { name: 'Attraction', idea: 'An electromagnet you can switch on and off. It holds steel and nothing else.', levels: [
+    ['Dead End', 'Pull a steel crate out of a dead end.', 'Nothing fits behind it, so you cannot push.'],
+    ['Up and Over', 'Lift a steel crate over a wall.', 'No knob and no gap underneath. Take it from the top.'],
+    ['Odd Ones Out', 'Pick the two steel crates out of a row of wooden ones.', 'Your magnet knows which is which.'],
+    ['Hitch a Ride', 'Cross a chasm with a crate, hanging from a trolley.', 'The trolley will not wait, but it does come back.'],
+    ['Let Go', 'Throw a steel ball through a high window.', 'Your thumb on the switch decides where it lands.'],
+    ['Shed the Mast', 'Reach a high button, then drive through a low tunnel.', 'What is too tall can stay behind.'],
+    ['Scrapyard', 'Load six pieces of scrap into the pit.', 'The scrap is mixed with stones.'],
+    ['No Handle', 'Open a steel door and fetch what is behind it.', 'It slides, but there is nothing to grab.'],
+    ['Hand over Hand', 'Swing along a steel beam to the button on the far wall.', 'Two magnets, two motors and a bar. No floor.'],
+    ['Sky Hook', 'Fetch two crates from two pillars, without ever landing.', 'Hang from the trolley and fish.'],
   ] },
 ];
 export const count = WORLDS.reduce((n, w) => n + w.levels.length, 0);

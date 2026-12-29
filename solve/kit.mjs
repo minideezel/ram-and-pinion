@@ -11,7 +11,7 @@ const ears = (pts, r = 0.06) => hull(pts.flatMap(q => pad(q, r))); // plate that
 
 export function kit() {
   const d = M.emptyDesign();
-  return { d, plate: (pts, o) => M.addPlate(d, pts, o), pin: (q, ...ps) => M.addJoint(d, 'pin', q, ps), weld: (q, ...ps) => M.addJoint(d, 'weld', q, ps), motor: (q, a, b, o) => M.addJoint(d, 'motor', q, [a, b], { mode: 'live', ...o }), cyl: (a, pa, b, pb, o) => M.addCyl(d, a, pa, b, pb, o),
+  return { d, plate: (pts, o) => M.addPlate(d, pts, o), pin: (q, ...ps) => M.addJoint(d, 'pin', q, ps), weld: (q, ...ps) => M.addJoint(d, 'weld', q, ps), motor: (q, a, b, o) => M.addJoint(d, 'motor', q, [a, b], { mode: 'live', ...o }), cyl: (a, pa, b, pb, o) => M.addCyl(d, a, pa, b, pb, o), magnet: (x, y, s, o) => M.addMagnet(d, x, y, s, { lever: 3, ...o }), // x, y: its middle; a: 0 looks down, pi/2 looks right
     cart: (pts, wheels, o = {}) => { const { floor = 0, m, l = 1, wl = l, ...motor } = o, p = M.addPlate(d, pts, { l, ...(m ? { m } : {}) }); for (const [x, r] of wheels) { const w = M.addWheel(d, x, floor + r, r, { l: wl }); M.addJoint(d, 'motor', [x, floor + r], [p, w], { mode: 'live', lever: 0, speed: 200, torque: 400, ...motor }); } return p; },
     wheel: (on, x, y, r, o) => { const w = M.addWheel(d, x, y, r, o?.l != null ? { l: o.l } : {}); const { l, ...m } = o || {}; M.addJoint(d, o ? 'motor' : 'pin', [x, y], [on, w], o ? { mode: 'live', ...m } : {}); return w; } };
 }
