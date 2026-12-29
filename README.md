@@ -10,6 +10,7 @@ It runs in the browser, works offline after the first visit and can be installed
 - **Hard and Extreme** for every level. Beat Normal to open Hard, beat Hard to open Extreme. The delivery box shrinks until it is barely larger than the cargo, the clock gets tighter, and some cargo has to stay upright or breaks when dropped.
 - **Several builds per level.** Tap the level name to add, copy, rename or swap them.
 - **Workshop.** No goal and no build zone, build anywhere.
+- **On a laptop** two fingers on the trackpad move the view and a pinch zooms. With a mouse, the wheel zooms (on a Mac, hold Cmd or Ctrl) and the right button moves the view.
 - **Level creator** under *Community*. Draw the ground, add cargo, lifts, gates, belts and a delivery zone, or start from a copy of any of the 100 levels. Test it, and send the link. The whole level travels inside the link, so there is no account and no server. Machines are shared the same way.
 
 Inspired by Fantastic Contraption and Machinery.

@@ -185,7 +185,16 @@ cv.addEventListener('pointermove', e => {
 });
 const lift = (e, ok) => { if (!fingers.delete(e.pointerId)) return; if (pinch) { if (!fingers.size) pinch = null; return; } if (pan) { pan = null; return; } const h = hand(); if (ok) { const before = h.sel; h.up(view.toWorld(...at(e))); if (mode === 'make') { level = mk.level(); rail(); } bar(); panel(); if (h.sel && h.sel !== before) reveal(); } else h.cancel(); poke(); };
 cv.addEventListener('pointerup', e => lift(e, true)); cv.addEventListener('pointercancel', e => lift(e, false)); cv.addEventListener('contextmenu', e => e.preventDefault());
-cv.addEventListener('wheel', e => { e.preventDefault(); glide = null; moved = true; view.zoomAt(...at(e), Math.exp(-Math.max(-60, Math.min(60, e.deltaY)) * (e.ctrlKey ? 0.012 : 0.004))); poke(); }, { passive: false });
+// Trackpad: two fingers pan, a pinch zooms (browsers report it as scrolling with Ctrl held; Safari has events of its own). A mouse wheel with notches zooms, where it can be told apart: a Mac does not say, there it pans and Ctrl or Cmd zooms.
+let wheelT = 0, notched = false; const zoomBy = (e, k) => { glide = null; moved = true; view.zoomAt(...at(e), k); poke(); };
+app.addEventListener('wheel', e => {
+  const lines = e.deltaMode === 1, zoom = e.ctrlKey || e.metaKey; if (e.target.closest('#panel') && !zoom) return; e.preventDefault(); // or a swipe to the side would leave the page
+  if (e.timeStamp - wheelT > 250) notched = !e.deltaX && (lines || (Math.abs(e.deltaY) >= 50 && e.wheelDeltaY % 120 === 0 && Math.abs(e.wheelDeltaY) !== 3 * Math.abs(e.deltaY))); wheelT = e.timeStamp; const u = lines ? 30 : 1, dx = e.deltaX * u, dy = e.deltaY * u;
+  if (zoom || (notched && !dx)) { zoomBy(e, Math.exp(-Math.max(-60, Math.min(60, dy)) * (e.ctrlKey && !notched ? 0.012 : 0.004))); return; }
+  const [x0, y0, x1, y1] = level.view, m = mode === 'make' || !level.zone ? 30 : 4, keep = (now, by, lo, hi) => Math.max(Math.min(lo - m, now), Math.min(Math.max(hi + m, now), now + by)); // its momentum must not carry the level out of sight
+  glide = null; moved = true; view.x = keep(view.x, dx / view.z, x0, x1); view.y = keep(view.y, -dy / view.z, y0, y1); poke();
+}, { passive: false });
+let grown = 1; for (const k of ['gesturestart', 'gesturechange', 'gestureend']) app.addEventListener(k, e => { e.preventDefault(); if (k === 'gesturestart') grown = 1; else if (k === 'gesturechange' && !fingers.size) { zoomBy(e, e.scale / grown); grown = e.scale; } }, { passive: false });
 const held = new Set(), KEYS = { KeyQ: [0, 1], KeyA: [0, -1], KeyW: [1, 1], KeyS: [1, -1], KeyE: [2, 1], KeyD: [2, -1], KeyR: [3, 1], KeyF: [3, -1] };
 const leverOf = c => { if (KEYS[c]) return KEYS[c]; const u = used(), h = u.find(l => horiz(l)) ?? u[0], v = u.find(l => l !== h) ?? h; return { ArrowRight: [h, 1], ArrowLeft: [h, -1], ArrowUp: [v, 1], ArrowDown: [v, -1] }[c]; };
 addEventListener('keydown', e => {
