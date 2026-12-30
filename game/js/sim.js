@@ -1,5 +1,5 @@
 // The running world: turns a level plus a machine into Box2D bodies and steps it.
-import { MATS, convexPieces, ccw, toWorld, endPos, weldGroups, dist, edgeDist, reach, inside, area2, isMagnet, isSteel, magnetSize, holds } from './model.js';
+import { MATS, convexPieces, ccw, toWorld, endPos, weldGroups, dist, edgeDist, reach, inside, area2, isMagnet, isSteel, magnetSize, holds, pinStops } from './model.js';
 import { createMagnets } from './magnet.js';
 import { cargoShapes, propShapes } from './shapes.js';
 export const HZ = 120, SUB = 4, HOLD = 0.5; // cargo must sit in the zone this long
@@ -56,12 +56,17 @@ export function createSim(B, level, design) {
     const def = frames(keep(B.b2DefaultPrismaticJointDef()), a, b, l.at, l.at, l.slide.dir * DEG); def.enableLimit = true; def.lowerTranslation = l.slide.lo; def.upperTranslation = l.slide.hi; def.enableMotor = true; def.maxMotorForce = l.slide.hold; def.motorSpeed = 0; if (l.slide.spring) { def.enableSpring = true; def.hertz = l.slide.spring; def.dampingRatio = 0.7; } B.b2CreatePrismaticJoint(world, def);
   }
   const drives = [], weak = level.breaks ? [] : null, frail = (id, j, ends) => weak?.push({ id, j, holds: holds(design, ends), load: 0, peak: 0 }); // weak: joints that tear out when the load gets too big, only on the Long Haul
+  const stops = pinStops(design), limits = []; // angles where pinned parts on the same layer meet. The joint counts from the middle, so that it never has to turn more than half way round.
+  const limit = (def, s, a) => { const mid = (s.lo + s.hi) / 2 * DEG, h = Math.min((s.hi - s.lo) / 2, 178) * DEG, t = keep(new B.b2Transform()); t.p = def.base.localFrameA.p; t.q = keep(B.b2MakeRot(mid - a.a)); def.base.localFrameA = t; def.enableLimit = true; def.lowerAngle = -h; def.upperAngle = h; return h; };
   for (const j of design.joints) {
     if (j.k === 'weld') continue; const at = j.at.map(e => ({ b: groups.get(grp.get(e.p)), q: endPos(design, e) })), seen = [at[0].b];
-    for (const e of at.slice(1)) {
+    for (const [i, e] of at.entries()) {
       if (seen.includes(e.b)) continue; const def = frames(keep(B.b2DefaultRevoluteJointDef()), at[0].b, e.b, at[0].q, e.q); if (at[0].b === ground || e.b === ground) def.base.collideConnected = clear.has(at[0].b === ground ? e.b : at[0].b); def.enableMotor = true; def.maxMotorTorque = j.k === 'motor' ? j.torque : 0.15; // a touch of friction in plain pins
-      const id = B.b2CreateRevoluteJoint(world, def); frail(id, j, j.at); if (j.k === 'motor') drives.push({ j, set: v => { if (sim.gone.has(j.id)) return; B.b2RevoluteJoint_EnableMotor(id, v !== 0 || j.stop !== 'coast'); B.b2RevoluteJoint_SetTargetMotorSpeed(id, -v * j.speed * DEG); } });
-      for (const s of seen.slice(1)) { const f = keep(B.b2DefaultFilterJointDef()); f.base.bodyIdA = s.id; f.base.bodyIdB = e.b.id; B.b2CreateFilterJoint(world, f); } seen.push(e.b);
+      const stop = stops.find(s => s.j === j && s.m === 0 && s.n === i), h = stop && !def.base.collideConnected && limit(def, stop, at[0].b), id = B.b2CreateRevoluteJoint(world, def); if (h) limits.push([id, h, j]); frail(id, j, j.at); if (j.k === 'motor') drives.push({ j, set: v => { if (sim.gone.has(j.id)) return; B.b2RevoluteJoint_EnableMotor(id, v !== 0 || j.stop !== 'coast'); B.b2RevoluteJoint_SetTargetMotorSpeed(id, -v * j.speed * DEG); } });
+      for (const s of seen.slice(1)) {
+        const stop = stops.find(x => x.j === j && x.n === i && x.m > 0 && at[x.m].b === s); if (stop) { const def = frames(keep(B.b2DefaultRevoluteJointDef()), s, e.b, at[stop.m].q, e.q), h = limit(def, stop, s), id = B.b2CreateRevoluteJoint(world, def); frail(id, j, j.at); limits.push([id, h, j]); continue; }
+        const f = keep(B.b2DefaultFilterJointDef()); f.base.bodyIdA = s.id; f.base.bodyIdB = e.b.id; B.b2CreateFilterJoint(world, f);
+      } seen.push(e.b);
     }
   }
   for (const c of design.cyls) {
@@ -120,7 +125,7 @@ export function createSim(B, level, design) {
   const weighDecks = () => { for (const d of decks) { if (d.down) continue; const { x, y, w } = d.o; d.load = loose.reduce((t, b) => { const c = middle(b); return t + (c[0] > x && c[0] < x + w && c[1] > y - 0.3 && c[1] < y + 2.6 ? kg.get(b) : 0); }, 0); d.over = d.load > d.o.holds ? d.over + 6 / HZ : 0; if (d.over > 0.35) { d.down = true; B.b2Body_SetType(d.b.id, B.b2BodyType.b2_dynamicBody); d.b.type = 'b2_dynamicBody'; } } };
   const tear = () => { for (const w of weak) { if (w.gone) continue; B.b2Joint_GetConstraintForceInto(w.id, S); const f = F(2), now = Math.min(3, Math.sqrt(f[0] * f[0] + f[1] * f[1]) / w.holds); w.load += (now - w.load) * 0.08; if (w.load > w.peak) w.peak = w.load; if (w.load > 1) for (const o of weak) if (o.j === w.j && !o.gone) { o.gone = true; B.b2DestroyJoint(o.id); sim.gone.add(o.j.id); sim.torn.push(o.j.id); } } };
   const sim = {
-    gone: new Set(), torn: [], knocks, decks, // gone: joints that tore out
+    gone: new Set(), torn: [], stopped: false, knocks, decks, // gone: joints that tore out, stopped: two pinned parts on the same layer have met
     slid: false, t: 0, held: 0, won: false, lost: false, why: null, levers: [0, 0, 0, 0], buttons: (level.buttons || []).map(() => false), got: 0, need, windy: false, half: false,
     step() {
       const dt = 1 / HZ;
@@ -142,6 +147,7 @@ export function createSim(B, level, design) {
       for (const l of level.links || []) if (l.oneWay) { const b = props[l.b]; if (B.b2Body_GetAngularVelocity(b.id) * l.oneWay < 0) B.b2Body_SetAngularVelocity(b.id, 0); } // a wheel with a catch
       if (magnets) { magnets.switch(sim.levers); magnets.pull(); }
       B.b2World_Step(world, dt, SUB); sim.t += dt; ticks++; magnets?.weigh(); if (weak) tear();
+      if (!sim.stopped && ticks % 6 === 0) sim.stopped = limits.some(([id, h, j]) => !sim.gone.has(j.id) && Math.abs(B.b2RevoluteJoint_GetCurrentAngle(id)) > h - 0.01);
       for (const [w, o] of turned) { const a = pose(props[w.prop]).a; let d = a - o.last; d -= Math.round(d / 2 / Math.PI) * 2 * Math.PI; o.sum += d; o.last = a; sim.turned = o.sum / DEG; }
       cargo.forEach((b, i) => { const c = level.cargo[i]; if (c.tough) { const v = velocity(b), h = speeds[i]; h.push(v); if (h.length > 4) { const o = h.shift(); const hard = Math.hypot(v[0] - o[0], v[1] - o[1] - g * dt * 4); if (sim.t > 0.1 && hard > c.tough) { if (!level.road) lose('broke'); else if (sim.t > 1) knock(i, hard - c.tough); } } } if (c.tilt && Math.abs(pose(b).a) > c.tilt * DEG) lose('tipped'); if (c.frail) { const [x, y] = read(b); if (props.some((o, k) => { if (level.props[k].t && !o.out) return false; const [u, v] = read(o); if (!level.props[k].r || Math.hypot(u - x, v - y) > c.r + level.props[k].r + 0.015) return false; return o.fast > 2 || Math.hypot(...velocity(o)) > 2; })) lose('broke'); } if (read(b)[1] < level.view[1] - 3) lose('fell'); });
       if (level.cargo.some(c => c.frail)) for (const o of props) o.fast = Math.hypot(...velocity(o)); // how fast each rock was going just before it hit
