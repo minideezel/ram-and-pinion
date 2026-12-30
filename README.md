@@ -37,6 +37,7 @@ There is nothing to build. Serve the `game` folder with any web server:
 | `game/js/magnet.js` | what an electromagnet pulls, and when it lets go |
 | `game/js/model.js` | what a machine is, and the rules it has to follow |
 | `game/js/editor.js`, `pose.js` | building with a finger, and folding a machine by hand |
+| `game/js/slider.js` | the sliders in the settings, made for a thumb: short ranges that grow, and steps of one |
 | `game/js/levels.js`, `levels/` | the 110 levels; `levels/tiers.js` holds the Hard and Extreme rules |
 | `game/js/haul/` | The Long Haul: `road.js` lays the road, `c1.js` to `c6.js` are the chapters, `shop.js` and `journey.js` the prices and the rules for money, `run.js` the drive, `draw.js` and `screens.js` what you see |
 | `game/js/custom.js`, `maker.js` | levels made by players, and the level creator |

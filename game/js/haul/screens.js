@@ -99,7 +99,7 @@ export function createHaul(app) {
   const PANEL = {
     worth(s, kind) { const k = kind === 'joint' ? s.k === 'motor' && 'motor' : kind; if (!k) return ''; const key = Shop.keyOf(s, k), n = key.startsWith('kg') ? M.partMass(s) : 1; return `<p class="price"><b>${coins(Math.ceil(n * Shop.price(key) - 1e-6))}</b> new</p>`; },
     holds(s, ends) { if (!app.here.level.breaks) return ''; const n = M.holds(ed.d, ends), p = peaks.get(s.id); return `<p>Holds ${n} N.${p ? ` Last drive: <b class="${p > 0.85 ? 'hot' : ''}">${Math.min(100, Math.round(p * 100))}%</b>` : ''}</p>`; },
-    motor(s) { const w = Shop.wattsOf(s), i = Shop.WATTS.indexOf(w); return slide('watt', 'Power', i, 0, Shop.WATTS.length - 1, 1, FMT.watt) + slide('gear', 'Gear', Math.round(s.speed / 6), 5, 150, 1, FMT.gear) + `<p id="pull">Pulls with ${s.torque.toFixed(s.torque < 20 ? 1 : 0)} N·m. Slow is strong. Changing gear is free.</p>`; },
+    motor(s) { const w = Shop.wattsOf(s), i = Shop.WATTS.indexOf(w); return slide('watt', 'Power', i, 0, Shop.WATTS.length - 1, 1, FMT.watt) + slide('gear', 'Gear', Math.round(s.speed / 6), 5, 150, 1, FMT.gear, 60) + `<p id="pull">Pulls with ${s.torque.toFixed(s.torque < 20 ? 1 : 0)} N·m. Slow is strong. Changing gear is free.</p>`; },
   };
   const FMT = { watt: i => `${Shop.WATTS[i]} W`, gear: v => `${Math.round(v)} rpm` };
   function set(x, k, v) { if (k === 'watt') { x.torque = Shop.torqueOf(Shop.WATTS[v], x.speed); } else { const w = Shop.wattsOf(x); x.speed = v * 6; x.torque = Shop.torqueOf(w, x.speed); } const p = $('#pull'); if (p) p.textContent = `Pulls with ${x.torque.toFixed(x.torque < 20 ? 1 : 0)} N·m. Slow is strong. Changing gear is free.`; }

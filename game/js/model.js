@@ -207,11 +207,14 @@ export function validDesign(d) {
   } catch { return false; }
 }
 
+// A cylinder is never longer than the gap it sits in, and never so short that it could not reach across. A millimeter of slack: links and files round their numbers.
+export const fitCyls = d => { for (const c of d.cyls) { const L = cylLen(d, c); if (L < c.len - 1e-3) c.len = Math.max(0.1, L); else if (L > reach(c) + 1e-3) c.len = L / (1 + STROKE); } };
+
 // Read a design from a link or from storage: brings older ones up to date, returns null if it is not usable.
 export function readDesign(raw) {
   try {
     const d = clone(raw); for (const c of d.cyls) if (c.len == null) { c.len = c.min; delete c.min; delete c.max; } // older saves have cylinders with separate shortest and longest lengths
-    if (!validDesign(d)) return null; for (const c of d.cyls) { const L = cylLen(d, c); if (L < c.len - 1e-3) c.len = Math.max(0.1, L); else if (L > reach(c) + 1e-3) c.len = L / (1 + STROKE); } return d; // a millimetre of slack: links and files round their numbers
+    if (!validDesign(d)) return null; fitCyls(d); return d;
   } catch { return null; }
 }
 
