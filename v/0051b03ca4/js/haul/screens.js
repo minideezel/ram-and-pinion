@@ -21,6 +21,7 @@ export function createHaul(app) {
     for (const c of document.querySelectorAll('[data-mach]')) thumb(c, { design: who(c.dataset.mach).d }); $('#map').scrollTop = 0;
   }
   const banner = () => { const m = box.main; return `<button class="haulgo" data-h="open"><b>The Long Haul</b><span>${!m ? 'One road, one machine, your budget. A journey in six chapters.' : over(m) ? 'You made it to the summit. Start again, or try a single chapter.' : `${esc(CHAPTERS[m.ch].name)}, ${docked(m) ? 'at the ferry' : `garage ${m.spot + 1}`}, ${coins(m.coins)}.`}</span><u>${m && !over(m) ? 'Continue' : 'Start'}</u></button>`; };
+  const refresh = hit => { if (hit.some(k => k.startsWith('haul:'))) { rev++; shown = null; } }, describe = j => `${CHAPTERS[j.ch].name}, ${docked(j) ? 'at the ferry' : `garage ${j.spot + 1}`}. ${coins(j.coins)}, everything is worth ${J.worth(j)}.`; // for Sync
   function start(kind, ch) { box[kind] = J.begin(ch, kind, startOf(ch)); rev++; shown = null; save(); app.nav({ s: 'build', key: keyOf(box[kind]) }); }
 
   // ---------- the garage ----------
@@ -98,7 +99,7 @@ export function createHaul(app) {
   const PANEL = {
     worth(s, kind) { const k = kind === 'joint' ? s.k === 'motor' && 'motor' : kind; if (!k) return ''; const key = Shop.keyOf(s, k), n = key.startsWith('kg') ? M.partMass(s) : 1; return `<p class="price"><b>${coins(Math.ceil(n * Shop.price(key) - 1e-6))}</b> new</p>`; },
     holds(s, ends) { if (!app.here.level.breaks) return ''; const n = M.holds(ed.d, ends), p = peaks.get(s.id); return `<p>Holds ${n} N.${p ? ` Last drive: <b class="${p > 0.85 ? 'hot' : ''}">${Math.min(100, Math.round(p * 100))}%</b>` : ''}</p>`; },
-    motor(s) { const w = Shop.wattsOf(s), i = Shop.WATTS.indexOf(w); return slide('watt', 'Power', i, 0, Shop.WATTS.length - 1, 1, FMT.watt) + slide('gear', 'Gear', Math.round(s.speed / 6), 5, 150, 1, FMT.gear) + `<p id="pull">Pulls with ${s.torque.toFixed(s.torque < 20 ? 1 : 0)} N·m. Slow is strong. Changing gear is free.</p>`; },
+    motor(s) { const w = Shop.wattsOf(s), i = Shop.WATTS.indexOf(w); return slide('watt', 'Power', i, 0, Shop.WATTS.length - 1, 1, FMT.watt) + slide('gear', 'Gear', Math.round(s.speed / 6), 5, 150, 1, FMT.gear, 60) + `<p id="pull">Pulls with ${s.torque.toFixed(s.torque < 20 ? 1 : 0)} N·m. Slow is strong. Changing gear is free.</p>`; },
   };
   const FMT = { watt: i => `${Shop.WATTS[i]} W`, gear: v => `${Math.round(v)} rpm` };
   function set(x, k, v) { if (k === 'watt') { x.torque = Shop.torqueOf(Shop.WATTS[v], x.speed); } else { const w = Shop.wattsOf(x); x.speed = v * 6; x.torque = Shop.torqueOf(w, x.speed); } const p = $('#pull'); if (p) p.textContent = `Pulls with ${x.torque.toFixed(x.torque < 20 ? 1 : 0)} N·m. Slow is strong. Changing gear is free.`; }
@@ -124,6 +125,6 @@ export function createHaul(app) {
   document.addEventListener('click', e => { const b = e.target.closest?.('[data-h]'); if (!b || b.disabled) return; const k = b.dataset.h; if (dlg.open && !KEEP.includes(k)) dlg.close(); press[k](b); });
   async function example(f) { const j = mine(); try { if (!stock) { const r = await fetch(new URL('../../solved/haul.json', import.meta.url)); if (!r.ok) throw new Error(r.status); stock = await r.json(); } const x = stock[`${j.ch + 1}-${j.spot + 1}`]; if (!x) throw new Error('none'); f(x); } catch (e) { console.warn(e); toast('The example did not load. Check the connection.'); } }
 
-  return { screen, banner, place, stale, enter, trouble, status, short, title, goLabel, card, bin, menu, leave, begin, stop, tick, PANEL, FMT, set, crate, get run() { return run; }, box, coinsNow: () => mine()?.coins ?? 0,
+  return { refresh, describe, screen, banner, place, stale, enter, trouble, status, short, title, goLabel, card, bin, menu, leave, begin, stop, tick, PANEL, FMT, set, crate, get run() { return run; }, box, coinsNow: () => mine()?.coins ?? 0,
     back: g => scenery(g, view, app.here.ch), under: (g, px) => roadside(g, px, view, run ? run.level : app.here.level, run?.watch ? null : mine(), run?.sim || null, app.here.ch), over: (g, px) => prices(g, px, view, run ? run.level : app.here.level, mine(), run?.sim || null) };
 }

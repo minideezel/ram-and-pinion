@@ -8,7 +8,7 @@ export class Editor {
   load(level, design) { this.level = level; this.d = design; this.last = JSON.stringify(design); this.undoStack = []; this.redoStack = []; this.sel = null; this.act = null; this.tool = design.parts.length ? 'pose' : 'plate'; this.check(); }
 
   // ---------- history ----------
-  commit() { const now = JSON.stringify(this.d, (k, v) => typeof v === 'number' ? +v.toFixed(5) : v); this.d = JSON.parse(now); if (now === this.last) { this.check(); return; } this.undoStack.push(this.last); if (this.undoStack.length > 120) this.undoStack.shift(); this.redoStack = []; this.last = now; this.check(); this.on.change(); }
+  commit() { M.fitCyls(this.d); const now = JSON.stringify(this.d, (k, v) => typeof v === 'number' ? +v.toFixed(5) : v); this.d = JSON.parse(now); if (now === this.last) { this.check(); return; } this.undoStack.push(this.last); if (this.undoStack.length > 120) this.undoStack.shift(); this.redoStack = []; this.last = now; this.check(); this.on.change(); }
   replace(d) { this.d = d; this.sel = null; this.commit(); }
   #swap(from, to) { if (!from.length) return; to.push(this.last); this.last = from.pop(); this.d = JSON.parse(this.last); if (this.sel && !this.selected()) this.sel = null; this.check(); this.on.change(); }
   undo() { this.#swap(this.undoStack, this.redoStack); } redo() { this.#swap(this.redoStack, this.undoStack); }
@@ -86,7 +86,7 @@ export class Editor {
       s.at = s.at.map((e, i) => { const p = ps[i]; if (p.k === 'w' && Math.hypot(e.x, e.y) < 1e-6) { p.x = q[0]; p.y = q[1]; return e; } return M.endAt(this.d, p, q); });
     } else { const other = a.e === 'a' ? s.b : s.a, hit = this.grip(q, other.p); if (hit) { s[a.e] = M.endAt(this.d, hit.p, hit.q); this.fitCyl(s); } }
   }
-  fitCyl(c) { const L = M.cylLen(this.d, c); if (L < c.len) c.len = Math.max(M.LIMITS.len[0], L); else if (L > M.reach(c)) c.len = L / (1 + M.STROKE); }
+  fitCyl(c) { const L = M.cylLen(this.d, c); if (L < c.len) c.len = Math.max(M.LIMITS.len[0], L); else if (L > M.reach(c)) c.len = L / (1 + M.STROKE); } // while an end is being moved
   up(q) {
     const a = this.act; this.act = null; if (!a) return; const tapped = !a.moved, s = this.selected();
     if (a.k === 'crate') { if (tapped) this.tapSelect(q); else this.on.crate.done(); return; }
@@ -133,7 +133,15 @@ export class Editor {
   convert(j, k) { if (j.k === k) return true; if (k === 'motor') { if (j.at.length > 2) { this.on.toast('A motor can only drive two parts. This pin holds more.'); return false; } if (!this.room('motor')) return false; Object.assign(j, { ...M.freshMotor(this.level), k }); } else { for (const f of Object.keys(M.DEFAULT_MOTOR)) delete j[f]; j.k = k; } return true; }
   // change one setting of the selected thing; done = finger lifted, so it becomes one undo step
   set(f, done = true) { const s = this.selected(); if (!s) return; f(s); if (done) this.commit(); else this.check(); }
-  stretch(c, L) { P.stretch(this.d, c.id, L); this.check(); }
+  // Sets how long a cylinder is, and lets the machine follow. If its parts cannot go that far (held still, or built that way), it gets as close as they allow. Returns why, or null.
+  resize(c, v) {
+    const d = this.d, was = c.len, spot = () => d.parts.map(p => [p.x, p.y, p.a]), go = list => d.parts.forEach((p, i) => { [p.x, p.y, p.a] = list[i]; });
+    const loose = () => Math.max(0, ...d.joints.flatMap(j => j.at.slice(1).map(e => M.dist(M.endPos(d, j.at[0]), M.endPos(d, e)))), ...d.cyls.map(q => { const L = M.cylLen(d, q); return Math.max(q.len - L, L - M.reach(q)); })), slack = Math.max(0.002, loose());
+    const start = spot(), fits = to => { go(start); c.len = to; const L = M.cylLen(d, c), want = Math.min(M.reach(c), Math.max(to, L)); if (want !== L) P.stretch(d, c.id, want); return loose() <= slack; };
+    if (!fits(v)) { let lo = 0, hi = 1, best = null; for (let i = 0; i < 6; i++) { const m = (lo + hi) / 2; if (fits(was + (v - was) * m)) { lo = m; best = spot(); } else hi = m; } go(best || start); const L = M.cylLen(d, c); c.len = Math.min(L, Math.max(L / (1 + M.STROKE), v)); }
+    this.check(); const off = v - c.len; if (Math.abs(off) < 0.006) return null; const held = P.component(d, c.a.p || c.b.p).ids, still = d.parts.some(p => p.hold && held.has(p.id));
+    return `It cannot get ${off > 0 ? 'longer' : 'shorter'}: ${still ? 'the parts on it are held still. Release one of them first.' : `its parts cannot move ${off > 0 ? 'further apart' : 'closer together'}.`}`;
+  }
   remove() { const s = this.sel; if (!s) return; if (s.t === 'part') M.removePart(this.d, s.id); else if (s.t === 'joint') this.d.joints = this.d.joints.filter(j => j.id !== s.id); else this.d.cyls = this.d.cyls.filter(c => c.id !== s.id); this.select(null); this.commit(); }
   // ---------- settings from one motor, cylinder or magnet to another ----------
   gear() { const s = this.selected(), t = this.sel?.t; return !s ? null : t === 'cyl' ? 'cyl' : t === 'joint' ? (s.k === 'motor' ? 'motor' : null) : M.isMagnet(s) ? 'magnet' : null; } // which kind with settings is selected

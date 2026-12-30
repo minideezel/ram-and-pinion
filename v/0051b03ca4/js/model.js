@@ -148,6 +148,26 @@ export function overlaps(d) {
   }
   return out;
 }
+// Parts on the same layer stop each other, also when they are pinned together. A pin leaves only one way to move, turning, so this comes down to how far
+// each pinned pair can turn before something new touches. Two plates always overlap around the pin that holds them: that spot, and what overlaps from the start, does not count.
+// A wheel passes the plate it is pinned to, or no crank would work. Returns { j, m, n, lo, hi }: ends m and n of joint j, and the angles (n against m) where they meet.
+const cutOut = (P, Q) => { let out = P; for (let i = 0; i < Q.length && out.length; i++) { const a = Q[i], b = Q[(i + 1) % Q.length], s = p => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]), n = []; for (let k = 0; k < out.length; k++) { const u = out[k], v = out[(k + 1) % out.length], su = s(u), sv = s(v); if (su >= 0) n.push(u); if ((su >= 0) !== (sv >= 0)) { const t = su / (su - sv); n.push([u[0] + (v[0] - u[0]) * t, u[1] + (v[1] - u[1]) * t]); } } out = n; } return out.length > 2 ? out : null; };
+export function pinStops(d) {
+  const grp = weldGroups(d), of = new Map(), hull = new Map(), count = new Map(), pairs = [], out = []; for (const p of d.parts) { const g = grp.get(p.id); if (!of.has(g)) of.set(g, []); of.get(g).push(p); }
+  const hulls = p => { if (!hull.has(p.id)) hull.set(p.id, p.k === 'w' ? [Array.from({ length: 24 }, (_, i) => [p.x + p.r * Math.cos(i * Math.PI / 12), p.y + p.r * Math.sin(i * Math.PI / 12)])] : convexPieces(p.pts).map(c => c.map(q => toWorld(p, q)))); return hull.get(p.id); };
+  for (const j of d.joints) if (j.k !== 'weld') for (let m = 0; m < j.at.length; m++) for (let n = m + 1; n < j.at.length; n++) { const A = grp.get(j.at[m].p), C = grp.get(j.at[n].p); if (A === C) continue; const key = Math.min(A, C) + ':' + Math.max(A, C); count.set(key, (count.get(key) || 0) + 1); pairs.push({ j, m, n, A, C, key }); }
+  for (const { j, m, n, A, C, key } of pairs) {
+    if (count.get(key) > 1) continue; const q = endPos(d, j.at[m]), near = P => inside(P, q) ? 0 : edgeDist(P, q), far = P => Math.max(...P.map(a => dist(a, q))), list = []; // held by two pins it cannot turn at all
+    for (const a of of.get(A) || []) for (const b of of.get(C) || []) {
+      if (a.l !== b.l || [a, b].some(p => p.k === 'w' && dist([p.x, p.y], q) < 0.001)) continue; let reach = 0; const both = []; // reach: how far from the pin they overlap at the start
+      for (const P of hulls(a)) for (const Q of hulls(b)) { const I = cutOut(P, Q); if (I && area2(I) > 2e-4) reach = Math.max(reach, far(I)); both.push([P, Q]); }
+      if (reach && (a.k === 'w' || b.k === 'w')) continue; const free = reach && Math.max(2.5 * reach, reach + 0.2); for (const [P, Q] of both) if (far(P) > Math.max(free, near(Q)) && far(Q) > Math.max(free, near(P))) list.push([P, Q, free]);
+    }
+    if (!list.length) continue; const meets = deg => { const c = Math.cos(deg * Math.PI / 180), s = Math.sin(deg * Math.PI / 180); return list.some(([P, Q, free]) => { const I = cutOut(P, Q.map(([x, y]) => [q[0] + (x - q[0]) * c - (y - q[1]) * s, q[1] + (x - q[0]) * s + (y - q[1]) * c])); return I && area2(I) > 8e-4 && far(I) > free; }); };
+    let hi = 1, lo = -1; while (hi <= 360 && !meets(hi)) hi++; if (hi > 360) continue; while (lo > hi - 360 && !meets(lo)) lo--; out.push({ j, m, n, lo: lo + 1, hi: hi - 1 });
+  }
+  return out;
+}
 // Parts that start inside the ground, the cargo or anything else the level contains.
 const solidOf = new WeakMap(), levelShapes = L => { if (!solidOf.has(L)) { const put = (o, list) => list.flatMap(q => q.behind ? [] : q.r ? [{ r: q.r, c: [o.x, o.y] }] : convexPieces(q.pts).map(c => ({ P: c.map(z => toWorld(o, z)) }))), z = { x: 0, y: 0, a: 0 }; solidOf.set(L, [...(L.check || L.solids || []).flatMap(q => put(z, [q])), ...(L.movers || []).flatMap(m => put({ x: m.at?.[0] || 0, y: m.at?.[1] || 0, a: 0 }, [m])), ...L.cargo.flatMap(c => put({ a: 0, ...c }, cargoShapes(c))), ...(L.props || []).filter(q => !q.t && !q.rope).flatMap(q => put({ a: 0, ...q }, propShapes(q)))]); } return solidOf.get(L); };
 export const intoLevel = (d, L) => d.parts.filter(p => { const box = extent(p), lo = [0, 1].map(k => Math.min(...box.map(q => q[k]))), hi = [0, 1].map(k => Math.max(...box.map(q => q[k]))), mine = p.k === 'w' ? null : convexPieces(p.pts).map(c => c.map(q => toWorld(p, q)));
@@ -187,11 +207,14 @@ export function validDesign(d) {
   } catch { return false; }
 }
 
+// A cylinder is never longer than the gap it sits in, and never so short that it could not reach across. A millimeter of slack: links and files round their numbers.
+export const fitCyls = d => { for (const c of d.cyls) { const L = cylLen(d, c); if (L < c.len - 1e-3) c.len = Math.max(0.1, L); else if (L > reach(c) + 1e-3) c.len = L / (1 + STROKE); } };
+
 // Read a design from a link or from storage: brings older ones up to date, returns null if it is not usable.
 export function readDesign(raw) {
   try {
     const d = clone(raw); for (const c of d.cyls) if (c.len == null) { c.len = c.min; delete c.min; delete c.max; } // older saves have cylinders with separate shortest and longest lengths
-    if (!validDesign(d)) return null; for (const c of d.cyls) { const L = cylLen(d, c); if (L < c.len - 1e-3) c.len = Math.max(0.1, L); else if (L > reach(c) + 1e-3) c.len = L / (1 + STROKE); } return d; // a millimetre of slack: links and files round their numbers
+    if (!validDesign(d)) return null; fitCyls(d); return d;
   } catch { return null; }
 }
 
