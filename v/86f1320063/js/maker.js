@@ -118,7 +118,7 @@ export class Maker {
     s[f] = ['g', 's'].includes(f) ? b.v : +b.v; if (!s[f] && ['feet', 'side', 'brick', 'mark', 'soft', 'up', 'knob', 'stay', 'steel'].includes(f)) delete s[f]; this.commit();
   }
   slide(el, done) {
-    const s = this.selected(); if (!s) return; if (el.dataset.text) { s[el.dataset.text] = el.value; if (done) { this.typing = true; this.commit(); this.typing = false; } return; } const f = el.dataset.num; if (!f) return; const v = +el.value, F = SHOW[f], b = el.parentNode.querySelector('b'), put = x => { if (b) b.textContent = x; };
+    const s = this.selected(); if (!s) return; if (el.dataset.text) { s[el.dataset.text] = el.value; if (done) { this.typing = true; this.commit(); this.typing = false; } return; } const f = el.dataset.num; if (!f) return; const v = +el.value, F = SHOW[f], b = el.closest('.s')?.querySelector('b'), put = x => { if (b) b.textContent = x; };
     if (f === 'top') { s.length = 2; if (v) s.push(v); put(`${v.toFixed(1)} m/s`); } else if (f.startsWith('kit.')) { const k = f.slice(4); if (v) this.d.kit[k] = v; else delete this.d.kit[k]; put(v); } else if (f === 'need') { const n = +el.max; if (v >= n) delete s.need; else s.need = v; put(v >= n ? 'All' : `${v} of ${n}`); } else if (f === 't' || f === 'every') { if (v) s[f] = v; else { delete s[f]; if (f === 't') delete s.every; } put(v ? `${v} s` : f === 't' ? 'Lies there' : 'Only once'); }
     else { s[f] = v; if (f === 'a' && !v) delete s.a; put(f === 'limit' ? (v ? `${v} s` : 'None') : f === 'max' ? (v || 'Any') : f === 'timed' ? `${v} s` : f === 'v' ? (s.k === 'spin' ? `${Math.round(v / 6)} rpm` : `${v.toFixed(1)} m/s`) : F[1](v)); } if (done) this.commit();
   }

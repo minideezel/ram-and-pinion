@@ -1,4 +1,5 @@
 // Small pieces shared by the screens: icons, saved progress, share links.
+import { roomFor } from './slider.js';
 const I = (s, extra = '') => `<svg class="i" viewBox="-13 -13 26 26" aria-hidden="true" ${extra}><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${s}</g></svg>`;
 export const ICON = {
   pose: I('<path d="M-7 1V-6a2 2 0 0 1 4 0V-9a2 2 0 0 1 4 0V-7a2 2 0 0 1 4 0V-4a2 2 0 0 1 4 0V4q0 7-7 7h-2q-4 0-7-5l-3-4q0-3 3-2z"/>'),
@@ -45,5 +46,5 @@ export function takeOver(x, levels, readable) {
 
 // ---------- pieces of the settings panel ----------
 export const segs = (k, opts, on, name) => `<div class="seg" role="group" aria-label="${name}">${opts.map(([v, s]) => `<button data-set="${k}" data-v="${v}" class="${v === on ? 'on' : ''}" aria-pressed="${v === on}">${s}</button>`).join('')}</div>`;
-export const slide = (k, name, v, min, max, step, show) => `<label class="s"><span>${name}</span><b>${show(v)}</b><input type="range" data-num="${k}" min="${min}" max="${max}" step="${step}" value="${v}"></label>`;
+export const slide = (k, name, v, min, max, step, show, first) => `<div class="s"><span>${name}</span><b>${show(v)}</b><div class="sl"><button data-by="-1" aria-label="${name}: less">−</button><div class="run"><input type="range" aria-label="${name}" data-num="${k}"${first < max ? ` data-first="${first}" data-full="${max}"` : ''} min="${min}" max="${first < max ? +roomFor(v, min, first, max).toFixed(3) : max}" step="${step}" value="${v}"></div><button data-by="1" aria-label="${name}: more">+</button></div></div>`; // first: where a long range ends at first, see slider.js
 export const head = (n, x = '') => `<h3>${n}<span>${x}</span><button data-x aria-label="Close settings">×</button></h3>`, row = (...b) => `<div class="row">${b.map(([a, n, c]) => `<button data-do="${a}" class="${c || ''}">${n}</button>`).join('')}</div>`;
